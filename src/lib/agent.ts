@@ -88,21 +88,31 @@ function parseStructuredAgentJson(
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
-  try {
-    const parsed = JSON.parse(cleaned) as Record<string, unknown>;
-    if (
-      typeof parsed.answer === "string" &&
-      typeof parsed.reasoning === "string" &&
-      parsed.answer.trim().length > 0 &&
-      parsed.reasoning.trim().length > 0
-    ) {
-      return {
-        answer: parsed.answer.trim(),
-        reasoning: parsed.reasoning.trim(),
-      };
+
+  const candidates = [cleaned];
+  const firstBrace = cleaned.indexOf("{");
+  const lastBrace = cleaned.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    candidates.push(cleaned.slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate) as Record<string, unknown>;
+      if (
+        typeof parsed.answer === "string" &&
+        typeof parsed.reasoning === "string" &&
+        parsed.answer.trim().length > 0 &&
+        parsed.reasoning.trim().length > 0
+      ) {
+        return {
+          answer: parsed.answer.trim(),
+          reasoning: parsed.reasoning.trim(),
+        };
+      }
+    } catch {
+      // Try next candidate
     }
-  } catch {
-    // Fall through to structured fallback
   }
   return null;
 }
@@ -146,13 +156,14 @@ async function callGemini(
   return { ...parsed, model };
 }
 
-async function callOpenAiCompatible(
+async function requestOpenAiChat(
   url: string,
   apiKey: string,
   model: string,
-  prompt: string
-): Promise<{ answer: string; reasoning: string; model: string }> {
-  const res = await fetch(url, {
+  prompt: string,
+  useJsonFormat: boolean
+): Promise<Response> {
+  return fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -161,7 +172,7 @@ async function callOpenAiCompatible(
     body: JSON.stringify({
       model,
       temperature: 0.2,
-      response_format: { type: "json_object" },
+      ...(useJsonFormat ? { response_format: { type: "json_object" } } : {}),
       messages: [
         { role: "system", content: AGENT_SYSTEM_PROMPT },
         { role: "user", content: prompt },
@@ -169,6 +180,19 @@ async function callOpenAiCompatible(
     }),
     signal: AbortSignal.timeout(25_000),
   });
+}
+
+async function callOpenAiCompatible(
+  url: string,
+  apiKey: string,
+  model: string,
+  prompt: string
+): Promise<{ answer: string; reasoning: string; model: string }> {
+  let res = await requestOpenAiChat(url, apiKey, model, prompt, true);
+  // Reasoning models on OpenAI-compatible providers (e.g. Groq gpt-oss) can 400 on strict json_object mode
+  if (res.status === 400) {
+    res = await requestOpenAiChat(url, apiKey, model, prompt, false);
+  }
   if (!res.ok) {
     throw new Error(`LLM API returned ${res.status}`);
   }

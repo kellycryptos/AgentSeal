@@ -10,6 +10,7 @@ import {
   fetchPayloadFromWalrus,
   getMorseNetwork,
   getWalrusBlobUrl,
+  verifyMorseArcBackLink,
 } from "./morse";
 import type { SealPayload, SealReceipt, VerifyResult } from "./types";
 
@@ -110,10 +111,12 @@ export async function verifySealReference(
     if (onChain) {
       const { binding, memo, arcTxHash } = onChain;
       const storedFallback = findReceiptInStore(binding.walrusBlobId);
-      const livePayload = await fetchPayloadFromWalrus(
-        binding.walrusBlobId,
-        morseNetwork
-      );
+      const [livePayload, onChainBackLink] = await Promise.all([
+        fetchPayloadFromWalrus(binding.walrusBlobId, morseNetwork),
+        storedFallback?.morseRevision2BlobId
+          ? Promise.resolve(true)
+          : verifyMorseArcBackLink(binding.morseEntryId, arcTxHash, morseNetwork),
+      ]);
       const basePayload = livePayload ?? storedFallback?.payload;
 
       if (!basePayload) {
@@ -157,7 +160,9 @@ export async function verifySealReference(
         walrusUrl: getWalrusBlobUrl(binding.walrusBlobId, morseNetwork),
         morseRevision2BlobId: storedFallback?.morseRevision2BlobId,
         morseRevision2Url: storedFallback?.morseRevision2Url,
-        bidirectionalLock: Boolean(storedFallback?.morseRevision2BlobId),
+        bidirectionalLock: Boolean(
+          storedFallback?.morseRevision2BlobId || onChainBackLink
+        ),
         onChainSha256: binding.sha256,
         recomputedSha256,
         hashMatches,

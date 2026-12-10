@@ -397,3 +397,65 @@ export async function fetchPayloadFromWalrus(
     return null;
   }
 }
+
+export async function verifyMorseArcBackLink(
+  morseEntryId: string,
+  expectedArcTxHash: string,
+  network = getMorseNetwork()
+): Promise<boolean> {
+  if (!morseEntryId || morseEntryId.startsWith("demo_morse_")) {
+    return false;
+  }
+
+  const parts = morseEntryId.split(":");
+  if (parts.length !== 3) return false;
+  const [rawPubId, collectionName, rawEntryId] = parts;
+  const numericEntryId = Number(rawEntryId);
+  if (!rawPubId.startsWith("0x") || !collectionName || !Number.isInteger(numericEntryId) || numericEntryId < 0) {
+    return false;
+  }
+
+  try {
+    const [{ SuiGrpcClient }, morse] = await Promise.all([
+      import("@mysten/sui/grpc"),
+      import("@arcadiasystems/morse-sdk"),
+    ]);
+
+    const config = morse.morseConfig({ network });
+    const client = new SuiGrpcClient({ network, baseUrl: config.rpcUrl });
+    const reader = morse.RpcPublicationReader.fromMorseConfig(config, client);
+    const entry = await reader.getEntry(
+      morse.toPublicationId(rawPubId),
+      collectionName,
+      numericEntryId,
+      AbortSignal.timeout(8_000)
+    );
+
+    const backLinkRevisions = [...entry.revisions]
+      .filter((rev) => rev.id >= 1)
+      .sort((a, b) => b.id - a.id);
+    if (backLinkRevisions.length === 0) return false;
+
+    const aggregator = morse.HttpAggregatorReadAdapter.fromConfig({
+      aggregatorUrl: getWalrusAggregatorUrl(network),
+      suiClient: client,
+    });
+
+    for (const rev of backLinkRevisions) {
+      const bytes = await aggregator.readBlobRef(rev.blobRef, {
+        signal: AbortSignal.timeout(8_000),
+      });
+      const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Partial<MorseArcLinkPayload>;
+      if (
+        parsed?.version === "agentseal.arc-link.v1" &&
+        typeof parsed.arcTxHash === "string" &&
+        parsed.arcTxHash.toLowerCase() === expectedArcTxHash.toLowerCase()
+      ) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
