@@ -232,11 +232,11 @@ export function AgentSealWorkspace({
   const curlVerifySnippet = `curl -s "${origin}/api/verify?query=${receipt.arcTxHash}"`;
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-4 sm:px-6 sm:py-5">
+    <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col overflow-x-clip px-3.5 py-4 sm:px-6 sm:py-5">
       {/* Minimal Header */}
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/10">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/10">
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
           </div>
           <span className="text-sm font-semibold tracking-tight text-zinc-100">
@@ -248,14 +248,14 @@ export function AgentSealWorkspace({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <LayerPill label="LLM" mode={receipt.llmMode} />
           <LayerPill label="Morse" mode={receipt.morseMode} />
           <LayerPill label="Arc" mode={receipt.arcMode} />
           <button
             type="button"
             onClick={() => setShowApiDrawer((v) => !v)}
-            className={`ml-1 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition ${
               showApiDrawer
                 ? "border-white/25 bg-white/10 text-white"
                 : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:text-white"
@@ -269,8 +269,8 @@ export function AgentSealWorkspace({
 
       {/* Collapsible DX / AX Endpoint Strip */}
       {showApiDrawer && (
-        <div className="mb-4 grid gap-2 rounded-xl border border-white/10 bg-[#101217] p-3 sm:grid-cols-2">
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#090a0d] px-3 py-2">
+        <div className="mb-4 grid min-w-0 gap-2 rounded-xl border border-white/10 bg-[#101217] p-3 sm:grid-cols-2">
+          <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#090a0d] px-3 py-2">
             <div className="min-w-0">
               <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
                 POST /api/seal
@@ -281,7 +281,7 @@ export function AgentSealWorkspace({
             </div>
             <CopyButton value={curlSealSnippet} label="seal cURL" />
           </div>
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#090a0d] px-3 py-2">
+          <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#090a0d] px-3 py-2">
             <div className="min-w-0">
               <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
                 GET /api/verify
@@ -327,10 +327,10 @@ export function AgentSealWorkspace({
         </div>
 
         {/* 3-Node Live Lock Graph */}
-        <div className="grid items-center gap-2.5 md:grid-cols-11">
+        <div className="grid min-w-0 items-center gap-2.5 md:grid-cols-11">
           {/* Walrus + Morse Node */}
           <div
-            className={`rounded-xl border bg-[#090a0d]/90 px-3.5 py-2.5 transition md:col-span-4 ${
+            className={`min-w-0 rounded-xl border bg-[#090a0d]/90 px-3.5 py-2.5 transition md:col-span-4 ${
               isTampered
                 ? "border-red-500/30"
                 : receipt.morseMode === "live"
@@ -370,7 +370,7 @@ export function AgentSealWorkspace({
 
           {/* Center SHA-256 Digest Lock */}
           <div
-            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition md:col-span-2 md:flex-col md:items-center md:text-center ${
+            className={`flex min-w-0 items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition md:col-span-2 md:flex-col md:items-center md:text-center ${
               isSealing
                 ? "border-amber-500/40 bg-amber-500/10"
                 : isTampered
@@ -408,7 +408,7 @@ export function AgentSealWorkspace({
 
           {/* Arc USDC Settlement Node */}
           <div
-            className={`rounded-xl border bg-[#090a0d]/90 px-3.5 py-2.5 transition md:col-span-3 ${
+            className={`min-w-0 rounded-xl border bg-[#090a0d]/90 px-3.5 py-2.5 transition md:col-span-3 ${
               isTampered
                 ? "border-red-500/30"
                 : receipt.arcMode === "live"
@@ -442,10 +442,10 @@ export function AgentSealWorkspace({
       )}
 
       {/* 2-Pane Studio Workspace */}
-      <main className="grid flex-1 gap-4 lg:grid-cols-12">
+      <main className="grid min-w-0 flex-1 gap-4 lg:grid-cols-12">
         {/* Left Pane: Prompt + Presets + Verify & Break Inspector */}
-        <section className="flex flex-col gap-4 lg:col-span-5">
-          <div className="rounded-xl border border-white/10 bg-[#101217] p-4">
+        <section className="flex min-w-0 flex-col gap-4 lg:col-span-5">
+          <div className="min-w-0 rounded-xl border border-white/10 bg-[#101217] p-4">
             <div className="mb-3 flex flex-wrap gap-1.5">
               {presets.map((preset) => {
                 const isActive = activePresetId === preset.id;
@@ -510,7 +510,7 @@ export function AgentSealWorkspace({
           </div>
 
           {/* 1-Click Verify Seal + Break & Verify Tamper Inspector */}
-          <div className="rounded-xl border border-white/10 bg-[#101217] p-4">
+          <div className="min-w-0 rounded-xl border border-white/10 bg-[#101217] p-4">
             <div className="mb-2.5 flex items-center justify-between">
               <span className="text-xs font-medium uppercase tracking-wider text-zinc-300">
                 Verify Seal
@@ -608,25 +608,31 @@ export function AgentSealWorkspace({
                 {verifyResult.onChainSha256 && (
                   <div className="mt-3 space-y-1 border-t border-white/10 pt-2.5 font-mono text-[11px] text-zinc-300">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-400">Arc Calldata SHA-256</span>
-                      <span className="truncate text-zinc-200">
-                        {truncateMiddle(verifyResult.onChainSha256, 14, 12)}
+                      <span className="shrink-0 text-zinc-400">
+                        Arc Calldata SHA-256
+                      </span>
+                      <span className="min-w-0 truncate text-right text-zinc-200">
+                        {truncateMiddle(verifyResult.onChainSha256, 12, 10)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-400">Recomputed SHA-256</span>
+                      <span className="shrink-0 text-zinc-400">
+                        Recomputed SHA-256
+                      </span>
                       <span
-                        className={`truncate ${
+                        className={`min-w-0 truncate text-right ${
                           verifyResult.hashMatches
                             ? "text-emerald-300"
                             : "text-red-300"
                         }`}
                       >
-                        {truncateMiddle(verifyResult.recomputedSha256, 14, 12)}
+                        {truncateMiddle(verifyResult.recomputedSha256, 12, 10)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-400">2-Way Morse Rev #2</span>
+                      <span className="shrink-0 text-zinc-400">
+                        2-Way Morse Rev #2
+                      </span>
                       <span
                         className={
                           verifyResult.bidirectionalLock
@@ -691,7 +697,7 @@ export function AgentSealWorkspace({
 
           {/* Session Sealed Runs Switcher */}
           {history.length > 1 && (
-            <div className="rounded-xl border border-white/10 bg-[#101217] p-3.5">
+            <div className="min-w-0 rounded-xl border border-white/10 bg-[#101217] p-3.5">
               <div className="mb-2 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-zinc-300">
                 <History className="h-3.5 w-3.5 text-zinc-400" />
                 Session Seals
@@ -704,13 +710,13 @@ export function AgentSealWorkspace({
                       key={item.arcTxHash}
                       type="button"
                       onClick={() => handleSelectHistory(item)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
+                      className={`flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
                         isCurrent
                           ? "border-emerald-500/35 bg-emerald-500/10 text-zinc-100"
                           : "border-white/[0.06] bg-[#090a0d] text-zinc-400 hover:border-white/20 hover:text-zinc-200"
                       }`}
                     >
-                      <span className="truncate font-medium">
+                      <span className="min-w-0 flex-1 truncate font-medium">
                         {item.payload.prompt}
                       </span>
                       <span className="shrink-0 font-mono text-[10px] text-zinc-400">
@@ -725,16 +731,16 @@ export function AgentSealWorkspace({
         </section>
 
         {/* Right Pane: 4-Step Pipeline + Sealed Output + Receipt Box */}
-        <section className="flex flex-col gap-4 lg:col-span-7">
+        <section className="flex min-w-0 flex-col gap-4 lg:col-span-7">
           {/* 4-Step Two-Way Lock Pipeline */}
-          <div className="grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-[#101217] p-2.5 sm:grid-cols-4">
+          <div className="grid min-w-0 grid-cols-2 gap-2 rounded-xl border border-white/10 bg-[#101217] p-2.5 sm:grid-cols-4">
             {PIPELINE_STEPS.map((step, idx) => {
               const isStepRunning = isSealing && activeSealStep === idx;
               const isStepDone = !isSealing || activeSealStep > idx;
               return (
                 <div
                   key={step}
-                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 transition ${
+                  className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 transition ${
                     isStepRunning
                       ? "border-amber-500/40 bg-amber-500/10"
                       : "border-white/[0.06] bg-[#090a0d]"
@@ -761,9 +767,9 @@ export function AgentSealWorkspace({
           </div>
 
           {/* Sealed Output with Segmented Answer / Reasoning / Canonical JSON */}
-          <div className="rounded-xl border border-white/10 bg-[#101217] p-4">
+          <div className="min-w-0 overflow-hidden rounded-xl border border-white/10 bg-[#101217] p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-              <div className="inline-flex rounded-lg border border-white/10 bg-[#090a0d] p-0.5">
+              <div className="inline-flex shrink-0 rounded-lg border border-white/10 bg-[#090a0d] p-0.5">
                 {(
                   [
                     { id: "answer", label: "Answer" },
@@ -786,7 +792,7 @@ export function AgentSealWorkspace({
                 ))}
               </div>
 
-              <span className="font-mono text-[11px] text-zinc-400">
+              <span className="min-w-0 truncate font-mono text-[11px] text-zinc-400">
                 {receipt.payload.metadata.provider} /{" "}
                 {receipt.payload.metadata.model}
               </span>
@@ -804,7 +810,7 @@ export function AgentSealWorkspace({
             )}
 
             {outputTab === "json" && (
-              <div className="relative rounded-lg border border-white/10 bg-[#090a0d] p-3">
+              <div className="relative min-w-0 overflow-hidden rounded-lg border border-white/10 bg-[#090a0d] p-3">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
                     Walrus Payload
@@ -822,8 +828,8 @@ export function AgentSealWorkspace({
           </div>
 
           {/* Receipt Box */}
-          <div className="rounded-xl border border-white/10 bg-[#101217] p-4">
-            <div className="mb-3 flex items-center justify-between">
+          <div className="min-w-0 rounded-xl border border-white/10 bg-[#101217] p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Link2 className="h-3.5 w-3.5 text-emerald-400" />
                 <span className="text-xs font-medium uppercase tracking-wider text-zinc-200">
@@ -846,44 +852,48 @@ export function AgentSealWorkspace({
               </button>
             </div>
 
-            <div className="grid gap-px overflow-hidden rounded-lg border border-white/10 bg-white/[0.06] text-xs sm:grid-cols-2">
-              <div className="flex items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
+            <div className="grid min-w-0 gap-px overflow-hidden rounded-lg border border-white/10 bg-white/[0.06] text-xs sm:grid-cols-2">
+              <div className="flex min-w-0 items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
                 <span className="shrink-0 text-zinc-400">Arc Tx</span>
                 <div className="flex min-w-0 items-center gap-1.5">
                   <a
                     href={receipt.arcExplorerUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 truncate font-mono text-zinc-200 hover:underline"
+                    className="inline-flex min-w-0 items-center gap-1 truncate font-mono text-zinc-200 hover:underline"
                   >
-                    {truncateMiddle(receipt.arcTxHash, 10, 8)}
+                    <span className="truncate">
+                      {truncateMiddle(receipt.arcTxHash, 8, 6)}
+                    </span>
                     <ExternalLink className="h-3 w-3 shrink-0 text-zinc-400" />
                   </a>
                   <CopyButton value={receipt.arcTxHash} label="Arc Tx" />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
+              <div className="flex min-w-0 items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
                 <span className="shrink-0 text-zinc-400">Walrus v1</span>
                 <div className="flex min-w-0 items-center gap-1.5">
                   <a
                     href={receipt.walrusUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 truncate font-mono text-zinc-200 hover:underline"
+                    className="inline-flex min-w-0 items-center gap-1 truncate font-mono text-zinc-200 hover:underline"
                   >
-                    {truncateMiddle(receipt.walrusBlobId, 10, 6)}
+                    <span className="truncate">
+                      {truncateMiddle(receipt.walrusBlobId, 8, 6)}
+                    </span>
                     <ExternalLink className="h-3 w-3 shrink-0 text-zinc-400" />
                   </a>
                   <CopyButton value={receipt.walrusBlobId} label="Walrus v1" />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
+              <div className="flex min-w-0 items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
                 <span className="shrink-0 text-zinc-400">Morse Entry</span>
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate font-mono text-zinc-200">
-                    {truncateMiddle(receipt.morseEntryId, 10, 6)}
+                    {truncateMiddle(receipt.morseEntryId, 8, 6)}
                   </span>
                   <CopyButton
                     value={receipt.morseEntryId}
@@ -892,16 +902,18 @@ export function AgentSealWorkspace({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
+              <div className="flex min-w-0 items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
                 <span className="shrink-0 text-zinc-400">Morse Rev #2</span>
                 <div className="flex min-w-0 items-center gap-1.5">
                   <a
                     href={receipt.morseRevision2Url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 truncate font-mono text-emerald-300 hover:underline"
+                    className="inline-flex min-w-0 items-center gap-1 truncate font-mono text-emerald-300 hover:underline"
                   >
-                    {truncateMiddle(receipt.morseRevision2BlobId, 10, 6)}
+                    <span className="truncate">
+                      {truncateMiddle(receipt.morseRevision2BlobId, 8, 6)}
+                    </span>
                     <ExternalLink className="h-3 w-3 shrink-0 text-emerald-400/80" />
                   </a>
                   <CopyButton
@@ -911,21 +923,21 @@ export function AgentSealWorkspace({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
+              <div className="flex min-w-0 items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
                 <span className="shrink-0 text-zinc-400">SHA-256</span>
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate font-mono text-zinc-200">
-                    {truncateMiddle(receipt.sha256, 10, 8)}
+                    {truncateMiddle(receipt.sha256, 8, 6)}
                   </span>
                   <CopyButton value={receipt.sha256} label="SHA-256" />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
+              <div className="flex min-w-0 items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
                 <span className="shrink-0 text-zinc-400">Calldata</span>
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate font-mono text-[11px] text-zinc-300">
-                    {truncateMiddle(receipt.calldataMemo, 14, 8)}
+                    {truncateMiddle(receipt.calldataMemo, 12, 6)}
                   </span>
                   <CopyButton value={receipt.calldataMemo} label="Calldata" />
                 </div>

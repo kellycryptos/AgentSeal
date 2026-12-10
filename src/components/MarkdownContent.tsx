@@ -22,7 +22,7 @@ function renderInline(text: string): ReactNode[] {
       nodes.push(
         <code
           key={key++}
-          className="rounded border border-white/10 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[0.88em] text-zinc-100"
+          className="break-words rounded border border-white/10 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[0.88em] text-zinc-100"
         >
           {token.slice(1, -1)}
         </code>
@@ -114,12 +114,30 @@ export function MarkdownContent({
       continue;
     }
 
-    // Ordered list
+    // Ordered list (allow blank lines between numbered items)
     if (/^\d+\.\s+/.test(trimmed)) {
       const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
-        i++;
+      while (i < lines.length) {
+        const cur = lines[i].trim();
+        if (/^\d+\.\s+/.test(cur)) {
+          items.push(cur.replace(/^\d+\.\s+/, ""));
+          i++;
+          continue;
+        }
+        if (cur === "") {
+          let nextNonEmpty = i + 1;
+          while (nextNonEmpty < lines.length && lines[nextNonEmpty].trim() === "") {
+            nextNonEmpty++;
+          }
+          if (
+            nextNonEmpty < lines.length &&
+            /^\d+\.\s+/.test(lines[nextNonEmpty].trim())
+          ) {
+            i = nextNonEmpty;
+            continue;
+          }
+        }
+        break;
       }
       blocks.push(
         <ol
@@ -136,12 +154,30 @@ export function MarkdownContent({
       continue;
     }
 
-    // Unordered list
+    // Unordered list (allow blank lines between bullet items)
     if (/^[-*]\s+/.test(trimmed)) {
       const items: string[] = [];
-      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^[-*]\s+/, ""));
-        i++;
+      while (i < lines.length) {
+        const cur = lines[i].trim();
+        if (/^[-*]\s+/.test(cur)) {
+          items.push(cur.replace(/^[-*]\s+/, ""));
+          i++;
+          continue;
+        }
+        if (cur === "") {
+          let nextNonEmpty = i + 1;
+          while (nextNonEmpty < lines.length && lines[nextNonEmpty].trim() === "") {
+            nextNonEmpty++;
+          }
+          if (
+            nextNonEmpty < lines.length &&
+            /^[-*]\s+/.test(lines[nextNonEmpty].trim())
+          ) {
+            i = nextNonEmpty;
+            continue;
+          }
+        }
+        break;
       }
       blocks.push(
         <ul
@@ -179,6 +215,10 @@ export function MarkdownContent({
   }
 
   return (
-    <div className={isReasoning ? "space-y-2" : "space-y-2.5"}>{blocks}</div>
+    <div
+      className={`min-w-0 break-words ${isReasoning ? "space-y-2" : "space-y-2.5"}`}
+    >
+      {blocks}
+    </div>
   );
 }
