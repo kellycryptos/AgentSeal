@@ -7,6 +7,7 @@ import {
 import { computePayloadSha256, decodeCalldataHex } from "./crypto";
 import { findReceiptInStore } from "./demo-store";
 import {
+  fetchMorseArcBackLink,
   fetchPayloadFromWalrus,
   getMorseNetwork,
   getWalrusBlobUrl,
@@ -105,15 +106,25 @@ export async function verifySealReference(
   const arcNetwork = getArcNetwork();
   const morseNetwork = getMorseNetwork();
 
-  // 1) If query is an EVM tx hash, check live Arc RPC first
-  if (isHash(trimmed)) {
-    const onChain = await fetchOnChainArcBinding(trimmed);
+  // 1) Resolve live Arc txHash directly, or via Morse Revision #2 if given a Morse entryId
+  let resolvedTxHash: string | null = isHash(trimmed) ? trimmed : null;
+  let preloadedBackLink = false;
+  if (!resolvedTxHash && !trimmed.startsWith("demo_morse_") && trimmed.split(":").length === 3) {
+    const backLink = await fetchMorseArcBackLink(trimmed, morseNetwork);
+    if (backLink && isHash(backLink.arcTxHash)) {
+      resolvedTxHash = backLink.arcTxHash;
+      preloadedBackLink = true;
+    }
+  }
+
+  if (resolvedTxHash) {
+    const onChain = await fetchOnChainArcBinding(resolvedTxHash);
     if (onChain) {
       const { binding, memo, arcTxHash } = onChain;
       const storedFallback = findReceiptInStore(binding.walrusBlobId);
       const [livePayload, onChainBackLink] = await Promise.all([
         fetchPayloadFromWalrus(binding.walrusBlobId, morseNetwork),
-        storedFallback?.morseRevision2BlobId
+        preloadedBackLink || storedFallback?.morseRevision2BlobId
           ? Promise.resolve(true)
           : verifyMorseArcBackLink(binding.morseEntryId, arcTxHash, morseNetwork),
       ]);

@@ -109,10 +109,15 @@ export function AgentSealWorkspace({
   const [tamperDraft, setTamperDraft] = useState<string | null>(null);
   const [outputTab, setOutputTab] = useState<OutputTab>("answer");
   const [showApiDrawer, setShowApiDrawer] = useState(false);
+  const [origin, setOrigin] = useState("https://agentsealpro.vercel.app");
   const [isSealing, setIsSealing] = useState(false);
   const [activeSealStep, setActiveSealStep] = useState<number>(-1);
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
 
   useEffect(() => {
     if (!isSealing) {
@@ -223,8 +228,8 @@ export function AgentSealWorkspace({
   const isTampered = verifyResult !== null && !verifyResult.verified;
   const isVerified = verifyResult !== null && verifyResult.verified;
 
-  const curlSealSnippet = `curl -s -X POST http://localhost:3000/api/seal -H "Content-Type: application/json" -d '{"prompt":"Summarize Arc USDC finality"}'`;
-  const curlVerifySnippet = `curl -s "http://localhost:3000/api/verify?query=${receipt.arcTxHash}"`;
+  const curlSealSnippet = `curl -s -X POST ${origin}/api/seal -H "Content-Type: application/json" -d '{"prompt":"Summarize Arc USDC finality"}'`;
+  const curlVerifySnippet = `curl -s "${origin}/api/verify?query=${receipt.arcTxHash}"`;
 
   return (
     <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-4 sm:px-6 sm:py-5">
@@ -650,13 +655,13 @@ export function AgentSealWorkspace({
                         className="mb-2 w-full resize-none rounded border border-red-500/30 bg-[#101217] p-2 font-mono text-[11px] text-red-200 focus:outline-none"
                       />
                     )}
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       {tamperDraft === null ? (
                         <button
                           type="button"
                           onClick={handleSimulateTamper}
                           disabled={isVerifying}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
+                          className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
                         >
                           <Zap className="h-3 w-3" />
                           Simulate 1-Char Tamper
@@ -666,14 +671,14 @@ export function AgentSealWorkspace({
                           type="button"
                           onClick={handleRestoreAuthentic}
                           disabled={isVerifying}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                          className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
                         >
                           <RotateCcw className="h-3 w-3" />
                           Restore Authentic
                         </button>
                       )}
                       {verifyResult.reason && !verifyResult.verified && (
-                        <span className="truncate text-[11px] text-red-300/90">
+                        <span className="text-[11px] leading-snug text-red-300/90">
                           {verifyResult.reason}
                         </span>
                       )}

@@ -398,21 +398,25 @@ export async function fetchPayloadFromWalrus(
   }
 }
 
-export async function verifyMorseArcBackLink(
+export async function fetchMorseArcBackLink(
   morseEntryId: string,
-  expectedArcTxHash: string,
   network = getMorseNetwork()
-): Promise<boolean> {
+): Promise<MorseArcLinkPayload | null> {
   if (!morseEntryId || morseEntryId.startsWith("demo_morse_")) {
-    return false;
+    return null;
   }
 
   const parts = morseEntryId.split(":");
-  if (parts.length !== 3) return false;
+  if (parts.length !== 3) return null;
   const [rawPubId, collectionName, rawEntryId] = parts;
   const numericEntryId = Number(rawEntryId);
-  if (!rawPubId.startsWith("0x") || !collectionName || !Number.isInteger(numericEntryId) || numericEntryId < 0) {
-    return false;
+  if (
+    !rawPubId.startsWith("0x") ||
+    !collectionName ||
+    !Number.isInteger(numericEntryId) ||
+    numericEntryId < 0
+  ) {
+    return null;
   }
 
   try {
@@ -434,7 +438,7 @@ export async function verifyMorseArcBackLink(
     const backLinkRevisions = [...entry.revisions]
       .filter((rev) => rev.id >= 1)
       .sort((a, b) => b.id - a.id);
-    if (backLinkRevisions.length === 0) return false;
+    if (backLinkRevisions.length === 0) return null;
 
     const aggregator = morse.HttpAggregatorReadAdapter.fromConfig({
       aggregatorUrl: getWalrusAggregatorUrl(network),
@@ -445,17 +449,29 @@ export async function verifyMorseArcBackLink(
       const bytes = await aggregator.readBlobRef(rev.blobRef, {
         signal: AbortSignal.timeout(8_000),
       });
-      const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Partial<MorseArcLinkPayload>;
+      const parsed = JSON.parse(
+        new TextDecoder().decode(bytes)
+      ) as Partial<MorseArcLinkPayload>;
       if (
         parsed?.version === "agentseal.arc-link.v1" &&
-        typeof parsed.arcTxHash === "string" &&
-        parsed.arcTxHash.toLowerCase() === expectedArcTxHash.toLowerCase()
+        typeof parsed.arcTxHash === "string"
       ) {
-        return true;
+        return parsed as MorseArcLinkPayload;
       }
     }
-    return false;
+    return null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function verifyMorseArcBackLink(
+  morseEntryId: string,
+  expectedArcTxHash: string,
+  network = getMorseNetwork()
+): Promise<boolean> {
+  const link = await fetchMorseArcBackLink(morseEntryId, network);
+  return Boolean(
+    link && link.arcTxHash.toLowerCase() === expectedArcTxHash.toLowerCase()
+  );
 }

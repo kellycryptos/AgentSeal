@@ -195,8 +195,11 @@ export async function fetchOnChainArcBinding(
       transport: http(rpcUrl, { timeout: 10_000 }),
     });
 
-    const tx = await publicClient.getTransaction({ hash: txHash });
-    if (!tx || !tx.input) return null;
+    const [tx, txReceipt] = await Promise.all([
+      publicClient.getTransaction({ hash: txHash }),
+      publicClient.getTransactionReceipt({ hash: txHash }).catch(() => null),
+    ]);
+    if (!tx || !tx.input || txReceipt?.status !== "success") return null;
 
     const decoded = decodeCalldataHex(tx.input);
     if (!decoded) return null;

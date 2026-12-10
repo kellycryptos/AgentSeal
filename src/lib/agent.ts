@@ -5,8 +5,8 @@ import { sha256Hex } from "./crypto";
 export const AGENT_SYSTEM_PROMPT = `You are AgentSeal, a high-precision analytical agent whose outputs are cryptographically sealed on-chain.
 Return ONLY valid JSON with exactly two top-level string keys:
 {
-  "answer": "Concise, authoritative final answer in clean markdown.",
-  "reasoning": "Structured step-by-step analytical trace supporting the answer."
+  "answer": "Concise, authoritative final answer in clean markdown (under 250 words).",
+  "reasoning": "Structured step-by-step analytical trace supporting the answer (under 150 words)."
 }
 Do not wrap JSON in markdown code fences. Keep both fields crisp, technical, and self-contained.`;
 
@@ -80,6 +80,18 @@ const DEMO_FIXTURES: DemoFixture[] = [
   },
 ];
 
+function decodeJsonStringFragment(fragment: string): string {
+  try {
+    return JSON.parse(`"${fragment}"`) as string;
+  } catch {
+    return fragment
+      .replace(/\\n/g, "\n")
+      .replace(/\\t/g, "\t")
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, "\\");
+  }
+}
+
 function parseStructuredAgentJson(
   rawText: string
 ): { answer: string; reasoning: string } | null {
@@ -114,6 +126,23 @@ function parseStructuredAgentJson(
       // Try next candidate
     }
   }
+
+  // Recover fields cleanly if an LLM response was truncated mid-JSON
+  const answerMatch = cleaned.match(/"answer"\s*:\s*"((?:\\.|[^"\\])*)"/);
+  if (answerMatch) {
+    const answer = decodeJsonStringFragment(answerMatch[1]).trim();
+    const reasoningMatch = cleaned.match(/"reasoning"\s*:\s*"((?:\\.|[^"\\])*)/);
+    const reasoning = reasoningMatch
+      ? decodeJsonStringFragment(reasoningMatch[1]).trim()
+      : "Analytical trace truncated at model token limit.";
+    if (answer.length > 0) {
+      return {
+        answer,
+        reasoning: reasoning || "Analytical trace truncated at model token limit.",
+      };
+    }
+  }
+
   return null;
 }
 
@@ -172,6 +201,7 @@ async function requestOpenAiChat(
     body: JSON.stringify({
       model,
       temperature: 0.2,
+      max_tokens: 4096,
       ...(useJsonFormat ? { response_format: { type: "json_object" } } : {}),
       messages: [
         { role: "system", content: AGENT_SYSTEM_PROMPT },
