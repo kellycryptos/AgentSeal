@@ -29,6 +29,50 @@ export function getWalrusAggregatorUrl(network = getMorseNetwork()): string {
     : "https://aggregator.walrus-testnet.walrus.space";
 }
 
+export function getWalrusUploadRelayUrl(network = getMorseNetwork()): string {
+  const override = process.env.WALRUS_UPLOAD_RELAY_URL?.trim().replace(/\/+$/, "");
+  if (override) return override;
+  return network === "mainnet"
+    ? "https://upload-relay.mainnet.walrus.space"
+    : "https://upload-relay.testnet.walrus.space";
+}
+
+function parseSuiEd25519Keypair(
+  rawKey: string,
+  Ed25519Keypair: typeof import("@mysten/sui/keypairs/ed25519").Ed25519Keypair
+) {
+  const trimmed = rawKey.trim();
+  if (/^(0x)?[0-9a-fA-F]{64}$/.test(trimmed)) {
+    const hex = trimmed.replace(/^0x/i, "");
+    return Ed25519Keypair.fromSecretKey(Uint8Array.from(Buffer.from(hex, "hex")));
+  }
+  return Ed25519Keypair.fromSecretKey(trimmed);
+}
+
+function createWalrusWriteAdapter(
+  morse: typeof import("@arcadiasystems/morse-sdk"),
+  network: ChainNetwork,
+  suiClient: InstanceType<typeof import("@mysten/sui/grpc").SuiGrpcClient>,
+  keypair: ReturnType<typeof parseSuiEd25519Keypair>
+) {
+  const relayHost = getWalrusUploadRelayUrl(network);
+  return morse.DefaultWalrusWriteAdapter.fromConfig(
+    {
+      network,
+      suiClient,
+      ...(relayHost
+        ? {
+            uploadRelay: {
+              host: relayHost,
+              sendTip: { max: 1_000_000 },
+            },
+          }
+        : {}),
+    },
+    keypair
+  );
+}
+
 export function getWalrusBlobUrl(
   walrusBlobId: string,
   network = getMorseNetwork()
@@ -193,7 +237,7 @@ export async function storePayloadOnMorse(
 
     const config = morse.morseConfig({ network });
     const client = new SuiGrpcClient({ network, baseUrl: config.rpcUrl });
-    const keypair = Ed25519Keypair.fromSecretKey(rawKey);
+    const keypair = parseSuiEd25519Keypair(rawKey, Ed25519Keypair);
     const address = keypair.toSuiAddress();
     const adapter = new morse.KeypairAdapter(keypair, client);
     const reader = morse.RpcPublicationReader.fromMorseConfig(config, client);
@@ -206,10 +250,7 @@ export async function storePayloadOnMorse(
       address
     );
 
-    const walrus = morse.DefaultWalrusWriteAdapter.fromConfig(
-      { network, suiClient: client },
-      keypair
-    );
+    const walrus = createWalrusWriteAdapter(morse, network, client, keypair);
 
     const bytes = new TextEncoder().encode(canonicalJson(payload));
     const entry = await morse.addEntryFromBytes(adapter, config, {
@@ -285,12 +326,9 @@ export async function appendArcLinkRevision(
 
     const config = morse.morseConfig({ network });
     const client = new SuiGrpcClient({ network, baseUrl: config.rpcUrl });
-    const keypair = Ed25519Keypair.fromSecretKey(rawKey);
+    const keypair = parseSuiEd25519Keypair(rawKey, Ed25519Keypair);
     const adapter = new morse.KeypairAdapter(keypair, client);
-    const walrus = morse.DefaultWalrusWriteAdapter.fromConfig(
-      { network, suiClient: client },
-      keypair
-    );
+    const walrus = createWalrusWriteAdapter(morse, network, client, keypair);
 
     const bytes = new TextEncoder().encode(canonicalJson(linkPayload));
     const uploaded = await walrus.uploadBlob(bytes, {

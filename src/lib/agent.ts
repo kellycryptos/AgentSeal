@@ -320,7 +320,7 @@ export async function runAgentPrompt(
 
   if (groqKey) {
     try {
-      const model = customModel || "llama-3.3-70b-versatile";
+      const model = customModel || "openai/gpt-oss-20b";
       const result = await callOpenAiCompatible(
         "https://api.groq.com/openai/v1/chat/completions",
         groqKey,

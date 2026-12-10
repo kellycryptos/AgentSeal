@@ -30,27 +30,7 @@ Neither record stands in isolation: **Arc calldata commits to the Walrus payload
 
 ## Architecture
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User
-    participant API as AgentSeal API
-    participant LLM as Agent Runtime
-    participant Morse as Morse / Walrus (Sui)
-    participant Arc as Arc L1 (USDC)
-
-    User->>API: POST /api/seal { prompt, presetId }
-    API->>LLM: runAgentPrompt(prompt)
-    LLM-->>API: { answer, reasoning, metadata }
-    Note over API: Canonicalize JSON & compute sha256
-    API->>Morse: addEntryFromBytes(payload) [Rev #0]
-    Morse-->>API: morseEntryId + walrusBlobId
-    API->>Arc: sendTransaction(USDC + calldata memo)
-    Arc-->>API: arcTxHash
-    API->>Morse: uploadBlob + publishDirect(arcTxHash) [Rev #1]
-    Morse-->>API: morseRevision2BlobId
-    API-->>User: SealReceipt + 1-Click Verify Seal
-```
+![AgentSeal Execution and Verification Architecture](docs/architecture.png)
 
 ### Wire Formats
 
@@ -178,6 +158,8 @@ Returns `200 OK` with `verified`, `status` (`"verified" | "tampered" | "not_foun
 ```text
 AgentSeal/
 ├── .env.example
+├── docs/
+│   └── architecture.png                    # Two-way cryptographic lock architecture diagram
 ├── next.config.ts
 ├── package.json
 ├── src/
