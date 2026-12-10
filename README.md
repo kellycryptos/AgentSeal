@@ -15,6 +15,25 @@
 
 ---
 
+## What is AgentSeal?
+
+AgentSeal makes AI answers trustworthy.
+
+Right now, if an AI gives you an answer, someone could change that answer later and you wouldn’t be able to prove what it originally said.
+
+AgentSeal fixes that. Every time the AI runs, it locks the answer in two places:
+
+1. It saves the full answer permanently on **Walrus**.
+2. It also sends a small **USDC** payment on **Arc** that includes a fingerprint of that answer.
+
+Because both places point to each other, anyone can later check whether the answer is still exactly the same. If even one word has been changed, it shows up as tampered.
+
+So it’s basically a way to prove that an AI output hasn’t been edited after it was created.
+
+**Try it:** [agentsealpro.vercel.app](https://agentsealpro.vercel.app)
+
+---
+
 ## Overview
 
 AI outputs delivered by centralized APIs can be silently altered after generation. **AgentSeal** turns every agent execution into a tamper-evident, cross-chain artifact:
