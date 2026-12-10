@@ -1,0 +1,361 @@
+import type {
+  PublicationId,
+  PublisherCapId,
+  morseConfig as MorseConfigFn,
+  KeypairAdapter as KeypairAdapterClass,
+  RpcPublicationReader as RpcPublicationReaderClass,
+} from "@arcadiasystems/morse-sdk";
+import { canonicalJson, sha256Hex } from "./crypto";
+import type {
+  ChainNetwork,
+  ExecutionMode,
+  MorseArcLinkPayload,
+  SealPayload,
+} from "./types";
+
+const COLLECTION_NAME = "agentseal";
+
+export function getMorseNetwork(): ChainNetwork {
+  return process.env.MORSE_NETWORK?.trim().toLowerCase() === "mainnet"
+    ? "mainnet"
+    : "testnet";
+}
+
+export function getWalrusAggregatorUrl(network = getMorseNetwork()): string {
+  const override = process.env.WALRUS_AGGREGATOR_URL?.trim().replace(/\/+$/, "");
+  if (override) return override;
+  return network === "mainnet"
+    ? "https://aggregator.walrus-mainnet.walrus.space"
+    : "https://aggregator.walrus-testnet.walrus.space";
+}
+
+export function getWalrusBlobUrl(
+  walrusBlobId: string,
+  network = getMorseNetwork()
+): string {
+  return `${getWalrusAggregatorUrl(network)}/v1/blobs/${encodeURIComponent(walrusBlobId)}`;
+}
+
+export interface MorseStoreResult {
+  mode: ExecutionMode;
+  network: ChainNetwork;
+  morseEntryId: string;
+  walrusBlobId: string;
+  walrusUrl: string;
+  numericEntryId?: number;
+  publicationId?: PublicationId;
+  publisherCapId?: PublisherCapId;
+  warning?: string;
+}
+
+export interface MorseRevision2Result {
+  mode: ExecutionMode;
+  revisionId: number;
+  blobId: string;
+  url: string;
+  digest?: string;
+  warning?: string;
+}
+
+interface CachedPublicationContext {
+  address: string;
+  network: ChainNetwork;
+  publicationId: PublicationId;
+  publisherCapId: PublisherCapId;
+}
+
+let cachedContext: CachedPublicationContext | null = null;
+
+async function resolvePublicationContext(
+  adapter: KeypairAdapterClass,
+  reader: RpcPublicationReaderClass,
+  config: ReturnType<typeof MorseConfigFn>,
+  network: ChainNetwork,
+  address: string
+): Promise<{ publicationId: PublicationId; publisherCapId: PublisherCapId }> {
+  const {
+    createCollection,
+    createPublication,
+    StorageMode,
+    toPublicationId,
+    toPublisherCapId,
+    toSuiAddress,
+  } = await import("@arcadiasystems/morse-sdk");
+
+  const envPubId = process.env.MORSE_PUBLICATION_ID?.trim();
+  const envCapId = process.env.MORSE_PUBLISHER_CAP_ID?.trim();
+
+  if (envPubId && envCapId) {
+    return {
+      publicationId: toPublicationId(envPubId),
+      publisherCapId: toPublisherCapId(envCapId),
+    };
+  }
+
+  if (
+    cachedContext &&
+    cachedContext.address === address &&
+    cachedContext.network === network
+  ) {
+    return {
+      publicationId: cachedContext.publicationId,
+      publisherCapId: cachedContext.publisherCapId,
+    };
+  }
+
+  const capsPage = await reader.listPublisherCapsOwnedBy(toSuiAddress(address), {
+    limit: 10,
+  });
+
+  for (const cap of capsPage.results) {
+    if (envPubId && cap.publicationId !== envPubId) continue;
+    const revoked = await reader.isPublisherCapRevoked(
+      cap.publicationId,
+      cap.id
+    );
+    if (revoked) continue;
+
+    const pub = await reader.getPublication(cap.publicationId);
+    const hasCollection = pub.collections.some(
+      (c) => c.name === COLLECTION_NAME
+    );
+    if (!hasCollection) {
+      await createCollection(adapter, config, {
+        publicationId: cap.publicationId,
+        publisherCapId: cap.id,
+        name: COLLECTION_NAME,
+        storageMode: StorageMode.Blob,
+      });
+    }
+
+    cachedContext = {
+      address,
+      network,
+      publicationId: cap.publicationId,
+      publisherCapId: cap.id,
+    };
+    return {
+      publicationId: cap.publicationId,
+      publisherCapId: cap.id,
+    };
+  }
+
+  const created = await createPublication(adapter, config, {
+    name: "AgentSeal Registry",
+    slug: `agentseal-${Date.now()}`,
+  });
+
+  await createCollection(adapter, config, {
+    publicationId: created.publicationId,
+    publisherCapId: created.publisherCapId,
+    name: COLLECTION_NAME,
+    storageMode: StorageMode.Blob,
+  });
+
+  cachedContext = {
+    address,
+    network,
+    publicationId: created.publicationId,
+    publisherCapId: created.publisherCapId,
+  };
+
+  return {
+    publicationId: created.publicationId,
+    publisherCapId: created.publisherCapId,
+  };
+}
+
+export async function storePayloadOnMorse(
+  payload: SealPayload,
+  sha256: string
+): Promise<MorseStoreResult> {
+  const network = getMorseNetwork();
+  const rawKey = process.env.MORSE_PRIVATE_KEY?.trim();
+
+  if (!rawKey) {
+    const walrusBlobId = `demo_walrus_${sha256.slice(0, 20)}`;
+    const morseEntryId = `demo_morse_${sha256Hex(`morse:${sha256}`).slice(0, 20)}`;
+    return {
+      mode: "demo",
+      network,
+      morseEntryId,
+      walrusBlobId,
+      walrusUrl: getWalrusBlobUrl(walrusBlobId, network),
+    };
+  }
+
+  try {
+    const [{ SuiGrpcClient }, { Ed25519Keypair }, morse] = await Promise.all([
+      import("@mysten/sui/grpc"),
+      import("@mysten/sui/keypairs/ed25519"),
+      import("@arcadiasystems/morse-sdk"),
+    ]);
+
+    const config = morse.morseConfig({ network });
+    const client = new SuiGrpcClient({ network, baseUrl: config.rpcUrl });
+    const keypair = Ed25519Keypair.fromSecretKey(rawKey);
+    const address = keypair.toSuiAddress();
+    const adapter = new morse.KeypairAdapter(keypair, client);
+    const reader = morse.RpcPublicationReader.fromMorseConfig(config, client);
+
+    const { publicationId, publisherCapId } = await resolvePublicationContext(
+      adapter,
+      reader,
+      config,
+      network,
+      address
+    );
+
+    const walrus = morse.DefaultWalrusWriteAdapter.fromConfig(
+      { network, suiClient: client },
+      keypair
+    );
+
+    const bytes = new TextEncoder().encode(canonicalJson(payload));
+    const entry = await morse.addEntryFromBytes(adapter, config, {
+      walrus,
+      publicationId,
+      publisherCapId,
+      collectionName: COLLECTION_NAME,
+      name: `seal-${sha256.slice(0, 12)}`,
+      bytes,
+      contentType: "application/json",
+      upload: { epochs: 3, deletable: true },
+    });
+
+    const morseEntryId = `${publicationId}:${COLLECTION_NAME}:${entry.entryId}`;
+    return {
+      mode: "live",
+      network,
+      morseEntryId,
+      walrusBlobId: entry.blobId,
+      walrusUrl: getWalrusBlobUrl(entry.blobId, network),
+      numericEntryId: entry.entryId,
+      publicationId,
+      publisherCapId,
+    };
+  } catch (err) {
+    const walrusBlobId = `demo_walrus_${sha256.slice(0, 20)}`;
+    const morseEntryId = `demo_morse_${sha256Hex(`morse:${sha256}`).slice(0, 20)}`;
+    return {
+      mode: "demo",
+      network,
+      morseEntryId,
+      walrusBlobId,
+      walrusUrl: getWalrusBlobUrl(walrusBlobId, network),
+      warning: `Morse ${network} upload failed (${err instanceof Error ? err.message : "error"}); used Demo Mode blob reference.`,
+    };
+  }
+}
+
+/**
+ * Step 4 (Two-Way Cryptographic Lock):
+ * Commits Revision #2 onto the same Morse entry, recording the Arc txHash back on Walrus/Sui.
+ */
+export async function appendArcLinkRevision(
+  storeResult: MorseStoreResult,
+  linkPayload: MorseArcLinkPayload
+): Promise<MorseRevision2Result> {
+  const network = storeResult.network;
+  const rawKey = process.env.MORSE_PRIVATE_KEY?.trim();
+  const linkHash = sha256Hex(canonicalJson(linkPayload));
+
+  if (
+    !rawKey ||
+    storeResult.mode !== "live" ||
+    storeResult.numericEntryId === undefined ||
+    !storeResult.publicationId ||
+    !storeResult.publisherCapId
+  ) {
+    const demoBlobId = `demo_walrus_rev2_${linkHash.slice(0, 16)}`;
+    return {
+      mode: "demo",
+      revisionId: 1,
+      blobId: demoBlobId,
+      url: getWalrusBlobUrl(demoBlobId, network),
+    };
+  }
+
+  try {
+    const [{ SuiGrpcClient }, { Ed25519Keypair }, morse] = await Promise.all([
+      import("@mysten/sui/grpc"),
+      import("@mysten/sui/keypairs/ed25519"),
+      import("@arcadiasystems/morse-sdk"),
+    ]);
+
+    const config = morse.morseConfig({ network });
+    const client = new SuiGrpcClient({ network, baseUrl: config.rpcUrl });
+    const keypair = Ed25519Keypair.fromSecretKey(rawKey);
+    const adapter = new morse.KeypairAdapter(keypair, client);
+    const walrus = morse.DefaultWalrusWriteAdapter.fromConfig(
+      { network, suiClient: client },
+      keypair
+    );
+
+    const bytes = new TextEncoder().encode(canonicalJson(linkPayload));
+    const uploaded = await walrus.uploadBlob(bytes, {
+      epochs: 3,
+      deletable: true,
+    });
+
+    const rev = await morse.publishDirect(adapter, config, {
+      publicationId: storeResult.publicationId,
+      publisherCapId: storeResult.publisherCapId,
+      collectionName: COLLECTION_NAME,
+      entryId: storeResult.numericEntryId,
+      blobObjectId: uploaded.blobObjectId,
+      contentType: "application/json",
+    });
+
+    return {
+      mode: "live",
+      revisionId: rev.revisionId,
+      blobId: uploaded.blobId,
+      url: getWalrusBlobUrl(uploaded.blobId, network),
+      digest: rev.digest,
+    };
+  } catch (err) {
+    const demoBlobId = `demo_walrus_rev2_${linkHash.slice(0, 16)}`;
+    return {
+      mode: "demo",
+      revisionId: 1,
+      blobId: demoBlobId,
+      url: getWalrusBlobUrl(demoBlobId, network),
+      warning: `Morse Revision #2 back-link failed (${err instanceof Error ? err.message : "error"}); recorded Demo Mode link.`,
+    };
+  }
+}
+
+export async function fetchPayloadFromWalrus(
+  walrusBlobId: string,
+  network = getMorseNetwork()
+): Promise<SealPayload | null> {
+  if (!walrusBlobId || walrusBlobId.startsWith("demo_walrus_")) {
+    return null;
+  }
+
+  try {
+    const res = await fetch(getWalrusBlobUrl(walrusBlobId, network), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return null;
+
+    const json = (await res.json()) as Partial<SealPayload>;
+    if (
+      json &&
+      json.version === "agentseal.v1" &&
+      typeof json.prompt === "string" &&
+      typeof json.answer === "string" &&
+      typeof json.reasoning === "string" &&
+      json.metadata &&
+      typeof json.metadata.timestamp === "string"
+    ) {
+      return json as SealPayload;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

@@ -1,0 +1,83 @@
+export type ExecutionMode = "live" | "demo";
+export type ChainNetwork = "testnet" | "mainnet";
+
+export interface AgentMetadata {
+  model: string;
+  provider: string;
+  timestamp: string;
+  presetId?: string;
+  promptHash: string;
+}
+
+export interface AgentOutput {
+  answer: string;
+  reasoning: string;
+  metadata: AgentMetadata;
+}
+
+export interface SealPayload {
+  version: "agentseal.v1";
+  prompt: string;
+  answer: string;
+  reasoning: string;
+  metadata: AgentMetadata;
+}
+
+export interface MorseArcLinkPayload {
+  version: "agentseal.arc-link.v1";
+  sha256: string;
+  walrusBlobId: string;
+  morseEntryId: string;
+  arcTxHash: string;
+  arcChainId: number;
+  arcNetwork: ChainNetwork;
+  arcExplorerUrl: string;
+  linkedAt: string;
+}
+
+export interface SealReceipt {
+  mode: ExecutionMode;
+  llmMode: ExecutionMode;
+  morseMode: ExecutionMode;
+  arcMode: ExecutionMode;
+  arcNetwork: ChainNetwork;
+  morseNetwork: ChainNetwork;
+  sha256: string;
+  morseEntryId: string;
+  walrusBlobId: string;
+  walrusUrl: string;
+  arcTxHash: string;
+  arcExplorerUrl: string;
+  arcChainId: number;
+  calldataHex: string;
+  calldataMemo: string;
+  morseRevision2Id: number;
+  morseRevision2BlobId: string;
+  morseRevision2Url: string;
+  morseRevision2Digest?: string;
+  arcLinkPayload: MorseArcLinkPayload;
+  payload: SealPayload;
+  warnings?: string[];
+}
+
+export interface VerifyResult {
+  verified: boolean;
+  status: "verified" | "tampered" | "not_found";
+  mode: ExecutionMode;
+  arcNetwork: ChainNetwork;
+  arcTxHash: string;
+  arcExplorerUrl: string;
+  morseEntryId: string;
+  walrusBlobId: string;
+  walrusUrl: string;
+  morseRevision2BlobId?: string;
+  morseRevision2Url?: string;
+  bidirectionalLock: boolean;
+  onChainSha256: string;
+  recomputedSha256: string;
+  hashMatches: boolean;
+  blobMatches: boolean;
+  calldataMemo: string;
+  payload?: SealPayload;
+  reason?: string;
+}
