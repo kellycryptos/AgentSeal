@@ -13,6 +13,8 @@ import type {
   SealReceipt,
 } from "@/lib/types";
 
+export const maxDuration = 60;
+
 const SealRequestSchema = z.object({
   prompt: z
     .string()

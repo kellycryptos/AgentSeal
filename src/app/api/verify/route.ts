@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { verifySealReference } from "@/lib/verify";
 
+export const maxDuration = 60;
+
 const VerifyRequestSchema = z.object({
   query: z
     .string()
