@@ -23,11 +23,17 @@ import {
 } from "lucide-react";
 import type { PromptPreset } from "@/lib/presets";
 import type { ExecutionMode, SealReceipt, VerifyResult } from "@/lib/types";
+import { Footer } from "./Footer";
 import { MarkdownContent } from "./MarkdownContent";
+
+export type ExecutionPath = "demo" | "wallet";
 
 interface AgentSealWorkspaceProps {
   presets: PromptPreset[];
   initialReceipt: SealReceipt;
+  embedded?: boolean;
+  executionPath?: ExecutionPath;
+  walletAddress?: string | null;
 }
 
 const PIPELINE_STEPS = [
@@ -97,6 +103,9 @@ function LayerPill({ label, mode }: { label: string; mode: ExecutionMode }) {
 export function AgentSealWorkspace({
   presets,
   initialReceipt,
+  embedded = false,
+  executionPath = "demo",
+  walletAddress = null,
 }: AgentSealWorkspaceProps) {
   const [prompt, setPrompt] = useState(presets[0]?.prompt ?? "");
   const [activePresetId, setActivePresetId] = useState<string | undefined>(
@@ -232,16 +241,33 @@ export function AgentSealWorkspace({
   const curlVerifySnippet = `curl -s "${origin}/api/verify?query=${receipt.arcTxHash}"`;
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col overflow-x-clip px-3.5 py-4 sm:px-6 sm:py-5">
-      {/* Minimal Header */}
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-3">
+    <div
+      className={
+        embedded
+          ? "flex w-full min-w-0 flex-col"
+          : "mx-auto flex min-h-screen w-full max-w-6xl flex-col overflow-x-clip px-3.5 py-4 sm:px-6 sm:py-5"
+      }
+    >
+      {/* Workspace Header / Toolbar */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/10">
-            <ShieldCheck className="h-4 w-4 text-emerald-400" />
-          </div>
-          <span className="text-sm font-semibold tracking-tight text-zinc-100">
-            AgentSeal
-          </span>
+          {!embedded ? (
+            <>
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-blue-500/30 bg-blue-500/10">
+                <ShieldCheck className="h-4 w-4 text-blue-400" />
+              </div>
+              <span className="text-sm font-semibold tracking-tight text-zinc-100">
+                AgentSeal
+              </span>
+            </>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 font-mono text-[11px] text-blue-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
+              {executionPath === "wallet" && walletAddress
+                ? `Wallet · ${truncateMiddle(walletAddress, 6, 4)}`
+                : "Server-Side (Demo)"}
+            </span>
+          )}
           <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
             Arc {receipt.arcNetwork === "mainnet" ? "Mainnet" : "Testnet"} ·{" "}
             {receipt.arcChainId}
@@ -257,7 +283,7 @@ export function AgentSealWorkspace({
             onClick={() => setShowApiDrawer((v) => !v)}
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition ${
               showApiDrawer
-                ? "border-white/25 bg-white/10 text-white"
+                ? "border-blue-500/40 bg-blue-500/15 text-white"
                 : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:text-white"
             }`}
           >
@@ -265,12 +291,12 @@ export function AgentSealWorkspace({
             API
           </button>
         </div>
-      </header>
+      </div>
 
       {/* Collapsible DX / AX Endpoint Strip */}
       {showApiDrawer && (
-        <div className="mb-4 grid min-w-0 gap-2 rounded-xl border border-white/10 bg-[#101217] p-3 sm:grid-cols-2">
-          <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#090a0d] px-3 py-2">
+        <div className="mb-4 grid min-w-0 gap-2 rounded-xl border border-white/10 bg-[#101219] p-3 sm:grid-cols-2">
+          <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#0a0a0f] px-3 py-2">
             <div className="min-w-0">
               <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
                 POST /api/seal
@@ -281,7 +307,7 @@ export function AgentSealWorkspace({
             </div>
             <CopyButton value={curlSealSnippet} label="seal cURL" />
           </div>
-          <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#090a0d] px-3 py-2">
+          <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#0a0a0f] px-3 py-2">
             <div className="min-w-0">
               <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
                 GET /api/verify
@@ -295,12 +321,18 @@ export function AgentSealWorkspace({
         </div>
       )}
 
-      {/* Interactive Two-Way Cryptographic Lock Hero */}
-      <section className="bg-hairline-grid relative mb-4 overflow-hidden rounded-2xl border border-white/10 bg-[#0d0f14] px-4 py-4 sm:px-5 sm:py-5">
+      {/* Interactive Two-Way Cryptographic Lock Graph */}
+      <section className="bg-hairline-grid relative mb-4 overflow-hidden rounded-2xl border border-white/10 bg-[#0d0f16] px-4 py-4 sm:px-5 sm:py-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-lg font-semibold tracking-tight text-zinc-100 sm:text-xl">
-            Every AI run, cryptographically locked.
-          </h1>
+          {embedded ? (
+            <h3 className="text-sm font-semibold tracking-tight text-zinc-100 sm:text-base">
+              Two-Way Cryptographic Lock
+            </h3>
+          ) : (
+            <h1 className="text-lg font-semibold tracking-tight text-zinc-100 sm:text-xl">
+              Every AI run, cryptographically locked.
+            </h1>
+          )}
           <div className="flex items-center gap-2 font-mono text-[11px]">
             {isSealing ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-amber-300">
@@ -442,7 +474,7 @@ export function AgentSealWorkspace({
       )}
 
       {/* 2-Pane Studio Workspace */}
-      <main className="grid min-w-0 flex-1 gap-4 lg:grid-cols-12">
+      <div className="grid min-w-0 flex-1 gap-4 lg:grid-cols-12">
         {/* Left Pane: Prompt + Presets + Verify & Break Inspector */}
         <section className="flex min-w-0 flex-col gap-4 lg:col-span-5">
           <div className="min-w-0 rounded-xl border border-white/10 bg-[#101217] p-4">
@@ -492,7 +524,7 @@ export function AgentSealWorkspace({
                 type="button"
                 onClick={() => void executeSeal(prompt, activePresetId)}
                 disabled={isSealing || prompt.trim().length < 3}
-                className="inline-flex items-center gap-2 rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSealing ? (
                   <>
@@ -951,7 +983,8 @@ export function AgentSealWorkspace({
             )}
           </div>
         </section>
-      </main>
+      </div>
+      {!embedded && <Footer arcNetwork={receipt.arcNetwork} contained />}
     </div>
   );
 }

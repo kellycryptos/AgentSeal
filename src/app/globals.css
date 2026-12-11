@@ -4,15 +4,19 @@
   color-scheme: dark;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 html,
 body {
   overflow-x: clip;
 }
 
 body {
-  background-color: #090a0d;
+  background-color: #0a0a0f;
   background-image:
-    radial-gradient(ellipse 75% 42% at 50% -6%, rgba(16, 185, 129, 0.09), transparent 70%),
+    radial-gradient(ellipse 75% 42% at 50% -6%, rgba(59, 130, 246, 0.12), transparent 70%),
     radial-gradient(ellipse 45% 30% at 85% 0%, rgba(56, 189, 248, 0.06), transparent 65%);
   color: #f4f4f6;
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto,

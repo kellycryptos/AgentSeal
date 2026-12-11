@@ -1,4 +1,4 @@
-import { AgentSealWorkspace } from "@/components/AgentSealWorkspace";
+import { AgentSealLanding } from "@/components/AgentSealLanding";
 import { getSampleReceipt } from "@/lib/demo-store";
 import { PROMPT_PRESETS } from "@/lib/presets";
 
@@ -8,7 +8,7 @@ export default function HomePage() {
   const initialReceipt = getSampleReceipt();
 
   return (
-    <AgentSealWorkspace
+    <AgentSealLanding
       presets={PROMPT_PRESETS}
       initialReceipt={initialReceipt}
     />
