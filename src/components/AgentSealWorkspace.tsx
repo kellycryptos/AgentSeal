@@ -22,7 +22,16 @@ import {
   Zap,
 } from "lucide-react";
 import type { PromptPreset } from "@/lib/presets";
-import type { ExecutionMode, SealReceipt, VerifyResult } from "@/lib/types";
+import type {
+  ExecutionMode,
+  PreparedSealResponse,
+  SealReceipt,
+  VerifyResult,
+} from "@/lib/types";
+import {
+  getEthereumProvider,
+  sendArcSealTransaction,
+} from "@/lib/wallet-client";
 import { Footer } from "./Footer";
 import { MarkdownContent } from "./MarkdownContent";
 
@@ -133,6 +142,9 @@ export function AgentSealWorkspace({
       setActiveSealStep(-1);
       return;
     }
+    if (executionPath === "wallet" && walletAddress) {
+      return;
+    }
     setActiveSealStep(0);
     const timers = [
       setTimeout(() => setActiveSealStep(1), 900),
@@ -140,7 +152,73 @@ export function AgentSealWorkspace({
       setTimeout(() => setActiveSealStep(3), 4500),
     ];
     return () => timers.forEach(clearTimeout);
-  }, [isSealing]);
+  }, [isSealing, executionPath, walletAddress]);
+
+  function applySealedReceipt(nextReceipt: SealReceipt) {
+    setReceipt(nextReceipt);
+    setVerifyQuery(nextReceipt.arcTxHash);
+    setHistory((prev) =>
+      [nextReceipt, ...prev.filter((item) => item.arcTxHash !== nextReceipt.arcTxHash)].slice(
+        0,
+        5
+      )
+    );
+  }
+
+  async function executeWalletSeal(
+    targetPrompt: string,
+    fromAddress: string,
+    presetId?: string
+  ) {
+    const provider = getEthereumProvider();
+    if (!provider) {
+      setErrorMessage(
+        "Browser wallet unavailable. Reconnect wallet or switch to Server-Side (Demo)."
+      );
+      return;
+    }
+
+    setActiveSealStep(0);
+    const prepRes = await fetch("/api/seal/prepare", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: targetPrompt, presetId }),
+    });
+    const prepData = await prepRes.json();
+    if (!prepRes.ok) {
+      setErrorMessage(prepData?.error || "Failed to prepare seal.");
+      return;
+    }
+
+    const prepared = prepData as PreparedSealResponse;
+    setActiveSealStep(2);
+
+    const arcTxHash = await sendArcSealTransaction(
+      provider,
+      fromAddress,
+      prepared.arcTxRequest
+    );
+
+    setActiveSealStep(3);
+    const finRes = await fetch("/api/seal/finalize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        llmMode: prepared.llmMode,
+        payload: prepared.payload,
+        morse: prepared.morse,
+        arcTxHash,
+        warnings: prepared.warnings,
+      }),
+    });
+    const finData = await finRes.json();
+    if (!finRes.ok) {
+      setErrorMessage(finData?.error || "Failed to finalize seal.");
+      return;
+    }
+
+    applySealedReceipt(finData as SealReceipt);
+  }
 
   async function executeSeal(targetPrompt: string, presetId?: string) {
     if (!targetPrompt.trim() || isSealing) return;
@@ -150,6 +228,11 @@ export function AgentSealWorkspace({
     setTamperDraft(null);
 
     try {
+      if (executionPath === "wallet" && walletAddress) {
+        await executeWalletSeal(targetPrompt, walletAddress, presetId);
+        return;
+      }
+
       const res = await fetch("/api/seal", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -160,17 +243,11 @@ export function AgentSealWorkspace({
         setErrorMessage(data?.error || "Failed to seal prompt.");
         return;
       }
-      const nextReceipt = data as SealReceipt;
-      setReceipt(nextReceipt);
-      setVerifyQuery(nextReceipt.arcTxHash);
-      setHistory((prev) =>
-        [nextReceipt, ...prev.filter((item) => item.arcTxHash !== nextReceipt.arcTxHash)].slice(
-          0,
-          5
-        )
+      applySealedReceipt(data as SealReceipt);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Network error while sealing output."
       );
-    } catch {
-      setErrorMessage("Network error while sealing output.");
     } finally {
       setIsSealing(false);
     }
@@ -337,7 +414,9 @@ export function AgentSealWorkspace({
             {isSealing ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-amber-300">
                 <Loader2 className="h-3 w-3 animate-spin" />
-                Sealing 2-Way Lock
+                {executionPath === "wallet" && activeSealStep === 2
+                  ? "Confirm in Wallet"
+                  : "Sealing 2-Way Lock"}
               </span>
             ) : isTampered ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-red-500/35 bg-red-500/15 px-2.5 py-0.5 text-red-300">

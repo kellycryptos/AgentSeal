@@ -8,6 +8,7 @@ import {
   getArcExplorerTxUrl,
   getArcRpcUrl,
   sendArcReceipt,
+  verifyClientArcReceipt,
 } from "../src/lib/arc";
 import {
   canonicalJson,
@@ -21,6 +22,7 @@ import {
   appendArcLinkRevision,
   storePayloadOnMorse,
 } from "../src/lib/morse";
+import { finalizeSealRun, prepareSealRun } from "../src/lib/seal-service";
 import type { MorseArcLinkPayload, SealPayload } from "../src/lib/types";
 import { verifySealReference } from "../src/lib/verify";
 
@@ -159,4 +161,65 @@ test("Break & Verify tamper simulation flips status from verified to tampered", 
   assert.equal(tampered.status, "tampered");
   assert.equal(tampered.hashMatches, false);
   assert.notEqual(tampered.recomputedSha256, tampered.onChainSha256);
+});
+
+test("split prepareSealRun + finalizeSealRun roundtrips wallet calldata and verifies", async () => {
+  const savedKeys = {
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    GROQ_API_KEY: process.env.GROQ_API_KEY,
+    ARC_PRIVATE_KEY: process.env.ARC_PRIVATE_KEY,
+    MORSE_PRIVATE_KEY: process.env.MORSE_PRIVATE_KEY,
+  };
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  delete process.env.ARC_PRIVATE_KEY;
+  delete process.env.MORSE_PRIVATE_KEY;
+
+  try {
+    const prepared = await prepareSealRun(
+      "Audit an ERC-4626 tokenized vault for share inflation risks.",
+      "smart-contract-audit"
+    );
+    const decoded = decodeCalldataHex(prepared.arcTxRequest.data);
+    assert.ok(decoded);
+    assert.equal(decoded.binding.sha256, prepared.sha256);
+    assert.equal(decoded.binding.walrusBlobId, prepared.morse.walrusBlobId);
+    assert.equal(decoded.binding.morseEntryId, prepared.morse.morseEntryId);
+    assert.equal(prepared.arcTxRequest.valueHex, "0x5af3107a4000");
+
+    const invalidCheck = await verifyClientArcReceipt("not-a-hash", decoded.binding);
+    assert.equal(invalidCheck.ok, false);
+
+    const mockClientTxHash = `0x${"b".repeat(64)}`;
+    const receipt = await finalizeSealRun({
+      llmMode: prepared.llmMode,
+      payload: prepared.payload,
+      sha256: prepared.sha256,
+      morse: prepared.morse,
+      arcResult: {
+        mode: "demo",
+        network: prepared.arcTxRequest.network,
+        arcTxHash: mockClientTxHash,
+        arcExplorerUrl: getArcExplorerTxUrl(
+          mockClientTxHash,
+          prepared.arcTxRequest.network
+        ),
+        arcChainId: prepared.arcTxRequest.chainId,
+        calldataHex: prepared.arcTxRequest.data,
+        calldataMemo: prepared.arcTxRequest.memo,
+      },
+      warnings: prepared.warnings,
+    });
+
+    assert.equal(receipt.arcTxHash, mockClientTxHash);
+    assert.equal(receipt.arcLinkPayload.arcTxHash, mockClientTxHash);
+
+    const verified = await verifySealReference(mockClientTxHash);
+    assert.equal(verified.verified, true);
+    assert.equal(verified.bidirectionalLock, true);
+  } finally {
+    Object.assign(process.env, savedKeys);
+  }
 });

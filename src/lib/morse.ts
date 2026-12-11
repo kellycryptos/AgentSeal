@@ -87,8 +87,8 @@ export interface MorseStoreResult {
   walrusBlobId: string;
   walrusUrl: string;
   numericEntryId?: number;
-  publicationId?: PublicationId;
-  publisherCapId?: PublisherCapId;
+  publicationId?: string;
+  publisherCapId?: string;
   warning?: string;
 }
 
@@ -337,8 +337,8 @@ export async function appendArcLinkRevision(
     });
 
     const rev = await morse.publishDirect(adapter, config, {
-      publicationId: storeResult.publicationId,
-      publisherCapId: storeResult.publisherCapId,
+      publicationId: morse.toPublicationId(storeResult.publicationId),
+      publisherCapId: morse.toPublisherCapId(storeResult.publisherCapId),
       collectionName: COLLECTION_NAME,
       entryId: storeResult.numericEntryId,
       blobObjectId: uploaded.blobObjectId,

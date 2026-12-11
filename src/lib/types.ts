@@ -35,6 +35,40 @@ export interface MorseArcLinkPayload {
   linkedAt: string;
 }
 
+export interface ArcTxRequest {
+  chainId: number;
+  chainName: string;
+  network: ChainNetwork;
+  rpcUrl: string;
+  explorerBaseUrl: string;
+  to: string | null;
+  valueHex: `0x${string}`;
+  amountUsdc: string;
+  data: `0x${string}`;
+  memo: string;
+}
+
+export interface PreparedMorseMeta {
+  mode: ExecutionMode;
+  network: ChainNetwork;
+  morseEntryId: string;
+  walrusBlobId: string;
+  walrusUrl: string;
+  numericEntryId?: number;
+  publicationId?: string;
+  publisherCapId?: string;
+}
+
+export interface PreparedSealResponse {
+  llmMode: ExecutionMode;
+  morseMode: ExecutionMode;
+  sha256: string;
+  payload: SealPayload;
+  morse: PreparedMorseMeta;
+  arcTxRequest: ArcTxRequest;
+  warnings?: string[];
+}
+
 export interface SealReceipt {
   mode: ExecutionMode;
   llmMode: ExecutionMode;

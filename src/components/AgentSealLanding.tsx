@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   BookOpen,
   Database,
@@ -10,16 +10,13 @@ import {
 } from "lucide-react";
 import type { PromptPreset } from "@/lib/presets";
 import type { SealReceipt } from "@/lib/types";
+import { getEthereumProvider } from "@/lib/wallet-client";
 import { AgentSealWorkspace, type ExecutionPath } from "./AgentSealWorkspace";
 import { Footer } from "./Footer";
 
 interface AgentSealLandingProps {
   presets: PromptPreset[];
   initialReceipt: SealReceipt;
-}
-
-interface Eip1193Provider {
-  request: (args: { method: string }) => Promise<string[]>;
 }
 
 const GITHUB_URL = "https://github.com/kellycryptos/AgentSeal";
@@ -82,15 +79,33 @@ export function AgentSealLanding({
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
 
+  useEffect(() => {
+    const provider = getEthereumProvider();
+    if (!provider?.on || !provider?.removeListener) return;
+
+    const handleAccountsChanged = (accounts: unknown) => {
+      const list = Array.isArray(accounts) ? accounts : [];
+      const next = typeof list[0] === "string" ? list[0] : null;
+      setWalletAddress(next);
+      if (!next) {
+        setExecutionPath("demo");
+        setWalletNotice(
+          "Wallet disconnected. Continuing with Server-Side (Demo)."
+        );
+      }
+    };
+
+    provider.on("accountsChanged", handleAccountsChanged);
+    return () => provider.removeListener?.("accountsChanged", handleAccountsChanged);
+  }, []);
+
   function scrollToDemo() {
     document.getElementById("demo")?.scrollIntoView({ behavior: "smooth" });
   }
 
   async function handleConnectWallet() {
     setWalletNotice(null);
-    const provider = (
-      window as unknown as { ethereum?: Eip1193Provider }
-    ).ethereum;
+    const provider = getEthereumProvider();
 
     if (!provider) {
       setExecutionPath("demo");
@@ -101,17 +116,26 @@ export function AgentSealLanding({
       return;
     }
 
+    if (walletAddress) {
+      setExecutionPath("wallet");
+      setWalletNotice(
+        `Connected ${truncateAddress(walletAddress)} — Run & Seal pays Arc USDC from your wallet.`
+      );
+      scrollToDemo();
+      return;
+    }
+
     setIsConnecting(true);
     try {
-      const accounts = await provider.request({
+      const accounts = (await provider.request({
         method: "eth_requestAccounts",
-      });
+      })) as string[] | undefined;
       const firstAccount = accounts?.[0];
       if (firstAccount) {
         setWalletAddress(firstAccount);
         setExecutionPath("wallet");
         setWalletNotice(
-          `Connected ${truncateAddress(firstAccount)} — sealing uses Server-Side Arc relayer in Demo.`
+          `Connected ${truncateAddress(firstAccount)} — Run & Seal pays Arc USDC from your wallet.`
         );
         scrollToDemo();
       } else {
