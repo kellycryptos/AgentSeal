@@ -1,16 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
+  ArrowDown,
+  ArrowRight,
+  Award,
   BookOpen,
+  CheckCircle2,
+  Code2,
+  Cpu,
   Database,
+  ExternalLink,
+  Loader2,
   ReceiptText,
   ShieldCheck,
-  Sparkles,
+  Wallet,
 } from "lucide-react";
 import type { PromptPreset } from "@/lib/presets";
-import type { SealReceipt } from "@/lib/types";
-import { getEthereumProvider } from "@/lib/wallet-client";
+import type { SealReceipt, VerifyResult } from "@/lib/types";
 import { AgentSealWorkspace, type ExecutionPath } from "./AgentSealWorkspace";
 import { Footer } from "./Footer";
 
@@ -19,40 +26,41 @@ interface AgentSealLandingProps {
   initialReceipt: SealReceipt;
 }
 
+interface Eip1193Provider {
+  request: (args: { method: string }) => Promise<string[]>;
+}
+
 const GITHUB_URL = "https://github.com/kellycryptos/AgentSeal";
 const DOCS_URL = "https://github.com/kellycryptos/AgentSeal#readme";
 
 const HOW_IT_WORKS_STEPS = [
   {
-    step: 1,
+    step: "01",
     title: "Generate",
-    description: "Run your AI agent. Get the output and metadata.",
-    icon: Sparkles,
+    description: "Run your AI agent. Capture output and canonical metadata.",
+    icon: Code2,
   },
   {
-    step: 2,
+    step: "02",
     title: "Store on Walrus",
-    description:
-      "We store a cryptographic record on Walrus for immutable availability.",
+    description: "Seal the canonical payload on Walrus for immutable storage.",
     icon: Database,
   },
   {
-    step: 3,
+    step: "03",
     title: "Receipt on Arc",
-    description:
-      "A USDC-backed receipt is issued on Arc as on-chain proof of the run.",
+    description: "Issue a USDC receipt on Arc with the SHA-256 fingerprint.",
     icon: ReceiptText,
   },
   {
-    step: 4,
+    step: "04",
     title: "Verify",
-    description:
-      "Anyone can verify the receipt and retrieve the sealed output from Walrus.",
+    description: "Verify the receipt and retrieve sealed evidence anytime.",
     icon: ShieldCheck,
   },
 ] as const;
 
-function GitHubMark({ className = "h-4 w-4" }: { className?: string }) {
+function GitHubMark({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -65,9 +73,9 @@ function GitHubMark({ className = "h-4 w-4" }: { className?: string }) {
   );
 }
 
-function truncateAddress(address: string): string {
-  if (address.length <= 12) return address;
-  return `${address.slice(0, 6)}...${address.slice(-4)}`;
+function truncateMiddle(value: string, head = 8, tail = 6): string {
+  if (value.length <= head + tail + 3) return value;
+  return `${value.slice(0, head)}...${value.slice(-tail)}`;
 }
 
 export function AgentSealLanding({
@@ -79,227 +87,417 @@ export function AgentSealLanding({
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
 
-  useEffect(() => {
-    const provider = getEthereumProvider();
-    if (!provider?.on || !provider?.removeListener) return;
+  const [isCardVerifying, setIsCardVerifying] = useState(false);
+  const [cardVerifyResult, setCardVerifyResult] = useState<VerifyResult | null>(
+    null
+  );
 
-    const handleAccountsChanged = (accounts: unknown) => {
-      const list = Array.isArray(accounts) ? accounts : [];
-      const next = typeof list[0] === "string" ? list[0] : null;
-      setWalletAddress(next);
-      if (!next) {
-        setExecutionPath("demo");
-        setWalletNotice(
-          "Wallet disconnected. Continuing with Server-Side (Demo)."
-        );
-      }
-    };
-
-    provider.on("accountsChanged", handleAccountsChanged);
-    return () => provider.removeListener?.("accountsChanged", handleAccountsChanged);
-  }, []);
-
-  function scrollToDemo() {
+  function scrollToDemo(focusPrompt = false) {
     document.getElementById("demo")?.scrollIntoView({ behavior: "smooth" });
+    if (focusPrompt) {
+      setTimeout(() => {
+        document.getElementById("agent-prompt")?.focus({ preventScroll: true });
+      }, 450);
+    }
   }
 
   async function handleConnectWallet() {
     setWalletNotice(null);
-    const provider = getEthereumProvider();
+    const provider = (
+      window as unknown as { ethereum?: Eip1193Provider }
+    ).ethereum;
 
     if (!provider) {
       setExecutionPath("demo");
       setWalletNotice(
-        "No browser wallet detected. Continuing with Server-Side (Demo)."
+        "No browser wallet detected — running in Server-Side (Demo) mode."
       );
-      scrollToDemo();
-      return;
-    }
-
-    if (walletAddress) {
-      setExecutionPath("wallet");
-      setWalletNotice(
-        `Connected ${truncateAddress(walletAddress)} — Run & Seal pays Arc USDC from your wallet.`
-      );
-      scrollToDemo();
       return;
     }
 
     setIsConnecting(true);
     try {
-      const accounts = (await provider.request({
+      const accounts = await provider.request({
         method: "eth_requestAccounts",
-      })) as string[] | undefined;
+      });
       const firstAccount = accounts?.[0];
       if (firstAccount) {
         setWalletAddress(firstAccount);
         setExecutionPath("wallet");
         setWalletNotice(
-          `Connected ${truncateAddress(firstAccount)} — Run & Seal pays Arc USDC from your wallet.`
+          `Connected ${truncateMiddle(firstAccount, 6, 4)} — ready in Live Demo.`
         );
-        scrollToDemo();
       } else {
         setExecutionPath("demo");
-        setWalletNotice("No wallet account selected. Using Server-Side (Demo).");
+        setWalletNotice("No account selected — using Server-Side (Demo).");
       }
     } catch {
       setExecutionPath("demo");
       setWalletNotice(
-        "Wallet connection cancelled. Continuing with Server-Side (Demo)."
+        "Wallet request dismissed — continuing with Server-Side (Demo)."
       );
     } finally {
       setIsConnecting(false);
     }
   }
 
-  function handleUseDemo() {
-    setExecutionPath("demo");
-    setWalletNotice(null);
-    scrollToDemo();
+  async function handleCardVerify() {
+    if (isCardVerifying) return;
+    setIsCardVerifying(true);
+    try {
+      const res = await fetch("/api/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: initialReceipt.arcTxHash }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as VerifyResult;
+        setCardVerifyResult(data);
+      }
+    } catch {
+      // Keep UI responsive; user can inspect full verifier below
+    } finally {
+      setIsCardVerifying(false);
+    }
   }
 
-  return (
-    <div className="flex min-h-screen flex-col bg-[#0a0a0f] text-[#f4f4f6]">
-      {/* Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0a0a0f]/80 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
-          <a
-            href="#"
-            className="inline-flex items-center gap-2.5 text-sm font-semibold tracking-tight text-white transition hover:opacity-90"
-          >
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/30 bg-gradient-to-b from-blue-500/20 to-blue-500/5 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]">
-              <ShieldCheck className="h-4 w-4 text-blue-400" />
-            </span>
-            <span className="text-[15px] font-semibold tracking-tight">
-              AgentSeal
-            </span>
-          </a>
+  const samplePromptLine =
+    initialReceipt.payload.prompt.length > 36
+      ? `${initialReceipt.payload.prompt.slice(0, 36)}...`
+      : initialReceipt.payload.prompt;
 
-          <nav className="flex items-center gap-3.5 sm:gap-4">
+  return (
+    <div className="flex min-h-screen flex-col bg-[#07080d] text-[#f4f4f6]">
+      {/* Top Navigation */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#07080d]/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <a
+              href="#"
+              className="inline-flex items-center gap-2.5 text-sm font-semibold tracking-tight text-white transition hover:opacity-90"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/30 bg-gradient-to-b from-blue-500/25 to-indigo-500/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]">
+                <ShieldCheck className="h-4 w-4 text-blue-400" />
+              </span>
+              <span className="text-[15px] font-semibold tracking-tight">
+                AgentSeal
+              </span>
+            </a>
+            <span className="hidden rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] text-zinc-400 sm:inline-flex">
+              Arc {initialReceipt.arcNetwork === "mainnet" ? "Mainnet" : "Testnet"}
+            </span>
+          </div>
+
+          <nav className="flex items-center gap-2.5 sm:gap-3">
             <a
               href={DOCS_URL}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 transition hover:text-zinc-100"
+              className="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-400 transition hover:text-zinc-100 sm:inline-flex"
             >
               <BookOpen className="h-3.5 w-3.5" />
               Docs
             </a>
-            <span className="h-4 w-px bg-white/10" aria-hidden="true" />
             <a
               href={GITHUB_URL}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded-lg border border-white/[0.12] bg-[#12151f] px-3.5 py-1.5 text-xs font-medium text-zinc-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition hover:border-white/25 hover:bg-[#171b28]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-white/25 hover:text-white"
             >
               <GitHubMark className="h-3.5 w-3.5" />
-              GitHub
+              <span className="hidden sm:inline">GitHub</span>
             </a>
+            <button
+              type="button"
+              onClick={() => void handleConnectWallet()}
+              disabled={isConnecting}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#3b82f6] to-[#2563eb] px-3.5 py-1.5 text-xs font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_16px_-4px_rgba(37,99,235,0.65)] transition hover:from-[#60a5fa] hover:to-[#3b82f6] disabled:opacity-60"
+            >
+              <Wallet className="h-3.5 w-3.5" />
+              <span>
+                {walletAddress && executionPath === "wallet"
+                  ? truncateMiddle(walletAddress, 5, 4)
+                  : isConnecting
+                    ? "Connecting..."
+                    : "Connect Wallet"}
+              </span>
+            </button>
           </nav>
         </div>
       </header>
 
       <main className="relative flex-1">
-        {/* Atmospheric Hero & Architecture Backdrop */}
+        {/* Refined Atmospheric Grid & Glow */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[720px] overflow-hidden"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[760px] overflow-hidden"
         >
-          <div className="bg-hairline-grid absolute inset-0 opacity-70 [mask-image:radial-gradient(ellipse_85%_65%_at_50%_18%,#000_25%,transparent_100%)]" />
-          <div className="absolute -top-24 left-1/2 h-[420px] w-[760px] -translate-x-1/2 rounded-full bg-blue-500/[0.11] blur-[110px]" />
-          <div className="absolute right-[10%] top-12 h-[240px] w-[360px] rounded-full bg-sky-400/[0.06] blur-[90px]" />
+          <div className="bg-hairline-grid absolute inset-0 opacity-75 [mask-image:radial-gradient(ellipse_80%_60%_at_50%_18%,#000_25%,transparent_100%)]" />
+          <div className="absolute -top-28 left-1/2 h-[420px] w-[780px] -translate-x-1/2 rounded-full bg-blue-500/[0.12] blur-[120px]" />
+          <div className="absolute left-1/2 top-24 h-[260px] w-[500px] -translate-x-1/2 rounded-full bg-indigo-500/[0.08] blur-[100px]" />
         </div>
 
         {/* Hero Section */}
-        <section className="relative mx-auto w-full max-w-6xl px-4 pb-14 pt-16 sm:px-6 sm:pb-20 sm:pt-24">
-          <div className="max-w-2xl">
-            <h1 className="bg-gradient-to-b from-white via-white to-zinc-300 bg-clip-text text-5xl font-bold leading-[1.02] tracking-[-0.035em] text-transparent sm:text-6xl lg:text-[4.5rem]">
-              AgentSeal
-            </h1>
-            <p className="mt-4 text-xl font-medium tracking-[-0.015em] text-zinc-200 sm:text-2xl lg:text-[1.65rem]">
-              Every AI run, cryptographically locked.
-            </p>
-            <p className="mt-4 max-w-[36rem] text-[15px] leading-[1.65] text-zinc-400 sm:text-base">
-              AgentSeal makes AI outputs verifiable by cryptographically sealing
-              each run, storing the evidence on Walrus, and issuing a
-              tamper-proof receipt on Arc.
-            </p>
+        <section className="relative mx-auto flex w-full max-w-6xl flex-col items-center px-4 pb-12 pt-14 text-center sm:px-6 sm:pb-16 sm:pt-20">
+          <h1 className="mx-auto max-w-4xl text-4xl font-extrabold uppercase leading-[1.04] tracking-[-0.03em] text-white sm:text-6xl lg:text-[4.25rem]">
+            EVERY AI RUN,{" "}
+            <span className="bg-gradient-to-r from-sky-300 via-blue-400 to-indigo-400 bg-clip-text text-transparent drop-shadow-[0_0_28px_rgba(96,165,250,0.35)]">
+              CRYPTOGRAPHICALLY
+            </span>{" "}
+            LOCKED.
+          </h1>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3.5">
-              <button
-                type="button"
-                onClick={() => void handleConnectWallet()}
-                disabled={isConnecting}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-b from-[#3b82f6] to-[#2563eb] px-5 py-2.5 text-sm font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_-6px_rgba(37,99,235,0.65)] transition hover:-translate-y-px hover:from-[#60a5fa] hover:to-[#3b82f6] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {walletAddress && executionPath === "wallet"
-                  ? `Connected (${truncateAddress(walletAddress)})`
-                  : isConnecting
-                    ? "Connecting..."
-                    : "Connect Wallet"}
-              </button>
+          <p className="mx-auto mt-5 max-w-xl text-sm leading-relaxed text-zinc-400 sm:text-base">
+            AgentSeal makes AI outputs verifiable by cryptographically sealing
+            each run, storing immutable evidence on Walrus, and issuing
+            tamper-proof receipts on Arc.
+          </p>
 
-              <button
-                type="button"
-                onClick={handleUseDemo}
-                aria-pressed={executionPath === "demo"}
-                className={`inline-flex items-center justify-center gap-2.5 rounded-lg border px-5 py-2.5 text-sm font-medium backdrop-blur-sm transition ${
-                  executionPath === "demo"
-                    ? "border-blue-400/40 bg-[#121624]/90 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_0_24px_-8px_rgba(59,130,246,0.45)] hover:border-blue-400/60 hover:bg-[#161b2c]"
-                    : "border-white/[0.12] bg-[#10121a]/80 text-zinc-300 hover:border-white/25 hover:bg-[#141824] hover:text-white"
-                }`}
-              >
-                {executionPath === "demo" && (
-                  <span className="relative flex h-2 w-2">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-60" />
-                    <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-400" />
+          {/* Primary & Secondary CTAs */}
+          <div className="mt-8 flex w-full max-w-md flex-col items-stretch justify-center gap-3 sm:w-auto sm:max-w-none sm:flex-row sm:items-center">
+            <button
+              type="button"
+              onClick={() => scrollToDemo(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-b from-[#3b82f6] to-[#2563eb] px-6 py-2.5 text-sm font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_-6px_rgba(37,99,235,0.68)] transition hover:-translate-y-px hover:from-[#60a5fa] hover:to-[#3b82f6] active:translate-y-0"
+            >
+              Seal Your First Agent
+            </button>
+
+            <button
+              type="button"
+              onClick={() => scrollToDemo(false)}
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/[0.14] bg-[#10131e]/90 px-5 py-2.5 text-sm font-medium text-zinc-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition hover:border-blue-400/40 hover:bg-[#141827] hover:text-white"
+            >
+              Explore Live Demo
+            </button>
+
+            <a
+              href={DOCS_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] px-4 py-2.5 text-sm font-medium text-zinc-300 transition hover:border-white/20 hover:bg-white/[0.05] hover:text-white"
+            >
+              View Docs
+            </a>
+          </div>
+
+          {/* Powered By Badge */}
+          <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#0d1018]/90 px-3.5 py-1 text-xs text-zinc-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+            <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
+            <span>Powered by Arc &amp; Walrus Protocol</span>
+          </div>
+
+          {walletNotice && (
+            <p className="mt-3 font-mono text-xs text-blue-300/90">
+              {walletNotice}
+            </p>
+          )}
+        </section>
+
+        {/* Visual Flow Diagram: AI Agent Output -> Walrus Storage -> Arc On-Chain Receipt */}
+        <section
+          aria-label="Cryptographic sealing flow"
+          className="relative mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6 sm:pb-20"
+        >
+          <div className="grid items-center gap-0 lg:grid-cols-12">
+            {/* Node 1: AI Agent Output */}
+            <div className="rounded-xl border border-white/[0.09] bg-gradient-to-b from-[#111522] to-[#0b0d14] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] lg:col-span-5">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold tracking-tight text-zinc-100">
+                  AI Agent Output
+                </span>
+                <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-zinc-400">
+                  {initialReceipt.payload.metadata.provider} /{" "}
+                  {initialReceipt.payload.metadata.model}
+                </span>
+              </div>
+
+              <div className="rounded-lg border border-white/[0.07] bg-[#07080d] p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
+                <div>{"{"}</div>
+                <div className="pl-3">
+                  <span className="text-blue-300">&quot;task&quot;</span>:{" "}
+                  <span className="text-zinc-200">
+                    &quot;{samplePromptLine}&quot;
                   </span>
-                )}
-                <span>Use Server-Side (Demo)</span>
-              </button>
+                  ,
+                </div>
+                <div className="pl-3">
+                  <span className="text-blue-300">&quot;version&quot;</span>:{" "}
+                  <span className="text-emerald-300">
+                    &quot;{initialReceipt.payload.version}&quot;
+                  </span>
+                  ,
+                </div>
+                <div className="pl-3">
+                  <span className="text-blue-300">&quot;sha256&quot;</span>:{" "}
+                  <span className="text-indigo-300">
+                    &quot;{truncateMiddle(initialReceipt.sha256, 8, 6)}&quot;
+                  </span>
+                </div>
+                <div>{"}"}</div>
+              </div>
+
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
+                  <CheckCircle2 className="h-3 w-3" />
+                  VERIFIED RUN #{initialReceipt.arcChainId}
+                </span>
+                <span className="font-mono text-[10px] text-zinc-500">
+                  canonicalJson
+                </span>
+              </div>
             </div>
 
-            {walletNotice && (
-              <p className="mt-3.5 font-mono text-xs text-blue-300/90">
-                {walletNotice}
-              </p>
-            )}
+            {/* Center Connector & Walrus Storage Node */}
+            <div className="flex flex-col items-center justify-center lg:col-span-2 lg:flex-row">
+              {/* Mobile vertical connector */}
+              <div className="flex h-7 w-px flex-col items-center justify-center bg-gradient-to-b from-blue-500/60 to-blue-400/20 lg:hidden">
+                <span className="h-1.5 w-1.5 rounded-full bg-blue-400 shadow-[0_0_8px_rgba(96,165,250,0.9)]" />
+              </div>
+
+              {/* Desktop horizontal connector left */}
+              <div className="hidden h-px flex-1 items-center justify-center bg-gradient-to-r from-blue-500/50 to-blue-400/20 lg:flex">
+                <ArrowRight className="h-3 w-3 text-blue-400/80" />
+              </div>
+
+              <div className="flex flex-col items-center rounded-xl border border-blue-400/25 bg-[#0e121e] px-3.5 py-2.5 text-center shadow-[0_0_28px_-8px_rgba(59,130,246,0.4)]">
+                <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-100">
+                  <Cpu className="h-3.5 w-3.5 text-blue-400" />
+                  Walrus Storage
+                </div>
+                <span className="mt-0.5 font-mono text-[10px] text-zinc-400">
+                  Immutable Blob
+                </span>
+              </div>
+
+              {/* Desktop horizontal connector right */}
+              <div className="hidden h-px flex-1 items-center justify-center bg-gradient-to-r from-blue-400/20 to-indigo-400/50 lg:flex">
+                <ArrowRight className="h-3 w-3 text-indigo-400/80" />
+              </div>
+
+              {/* Mobile vertical connector */}
+              <div className="flex h-7 flex-col items-center justify-center lg:hidden">
+                <div className="h-full w-px bg-gradient-to-b from-blue-400/30 to-indigo-400/60" />
+                <ArrowDown className="-mt-1 h-3 w-3 text-indigo-400/80" />
+              </div>
+            </div>
+
+            {/* Node 3: Tamper-Proof Receipt (Arc On-Chain Receipt) */}
+            <div className="rounded-xl border border-blue-500/25 bg-gradient-to-b from-[#111524] to-[#0b0d15] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_12px_32px_-16px_rgba(59,130,246,0.35)] lg:col-span-5">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold tracking-tight text-zinc-100">
+                    Tamper-Proof Receipt
+                  </div>
+                  <div className="font-mono text-[10px] text-zinc-400">
+                    Arc On-Chain Receipt
+                  </div>
+                </div>
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/25 bg-blue-500/15">
+                  <Award className="h-4 w-4 text-blue-400" />
+                </span>
+              </div>
+
+              <div className="space-y-1.5 rounded-lg border border-white/[0.07] bg-[#07080d] p-3 font-mono text-[11px]">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-zinc-500">Arc Tx</span>
+                  <a
+                    href={initialReceipt.arcExplorerUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-zinc-200 hover:text-blue-300 hover:underline"
+                  >
+                    {truncateMiddle(initialReceipt.arcTxHash, 8, 6)}
+                    <ExternalLink className="h-2.5 w-2.5 text-zinc-500" />
+                  </a>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-zinc-500">Walrus ID</span>
+                  <a
+                    href={initialReceipt.walrusUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-zinc-200 hover:text-blue-300 hover:underline"
+                  >
+                    {truncateMiddle(initialReceipt.walrusBlobId, 10, 6)}
+                    <ExternalLink className="h-2.5 w-2.5 text-zinc-500" />
+                  </a>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-zinc-500">Status</span>
+                  <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                    {cardVerifyResult?.verified
+                      ? "Verified on Arc"
+                      : "Cryptographically Sealed"}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleCardVerify()}
+                disabled={isCardVerifying}
+                className={`mt-3 flex w-full items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition ${
+                  cardVerifyResult?.verified
+                    ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                    : "border-white/12 bg-white/[0.04] text-zinc-100 hover:border-blue-400/40 hover:bg-blue-500/10"
+                }`}
+              >
+                {isCardVerifying ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Verifying Receipt...
+                  </>
+                ) : cardVerifyResult?.verified ? (
+                  <>
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Receipt Verified · Hash Matches
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="h-3.5 w-3.5 text-blue-400" />
+                    Verify Receipt
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </section>
 
-        {/* How It Works */}
+        {/* How It Works (Compact 4-Card Strip) */}
         <section
           id="how-it-works"
-          className="relative mx-auto w-full max-w-6xl px-4 pb-20 sm:px-6 sm:pb-28"
+          className="relative mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6 sm:pb-20"
         >
-          <h2 className="mb-9 text-center text-lg font-semibold tracking-tight text-zinc-100 sm:text-xl">
-            How it works
+          <h2 className="mb-5 text-base font-semibold tracking-tight text-zinc-100 sm:text-lg">
+            How It Works
           </h2>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {HOW_IT_WORKS_STEPS.map((item) => {
               const Icon = item.icon;
               return (
                 <div
                   key={item.step}
-                  className="group relative flex flex-col items-center overflow-hidden rounded-xl border border-white/[0.08] bg-gradient-to-b from-[#131724]/95 to-[#0d1018]/95 px-6 pb-7 pt-10 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition duration-200 hover:-translate-y-1 hover:border-blue-500/35 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_16px_36px_-14px_rgba(59,130,246,0.32)]"
+                  className="group flex items-start gap-3.5 rounded-xl border border-white/[0.08] bg-[#0d1018]/95 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] transition duration-150 hover:-translate-y-0.5 hover:border-blue-500/35 hover:bg-[#111522]"
                 >
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-blue-500/[0.06] to-transparent opacity-0 transition duration-200 group-hover:opacity-100"
-                  />
-                  <span className="absolute left-3.5 top-3.5 inline-flex h-5 w-5 items-center justify-center rounded-md bg-blue-500 font-mono text-[11px] font-semibold text-white shadow-[0_2px_10px_rgba(59,130,246,0.45)]">
-                    {item.step}
-                  </span>
-                  <div className="mb-4 flex h-13 w-13 items-center justify-center rounded-2xl border border-blue-400/20 bg-gradient-to-b from-blue-500/15 to-blue-500/[0.03] shadow-[0_0_24px_-6px_rgba(59,130,246,0.35)] transition duration-200 group-hover:scale-105 group-hover:border-blue-400/35">
-                    <Icon className="h-6 w-6 text-blue-400" strokeWidth={1.75} />
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-400/20 bg-blue-500/10 text-blue-400 transition group-hover:border-blue-400/35 group-hover:bg-blue-500/15">
+                    <Icon className="h-4.5 w-4.5" strokeWidth={1.75} />
                   </div>
-                  <h3 className="text-[15px] font-semibold tracking-tight text-zinc-100">
-                    {item.title}
-                  </h3>
-                  <p className="mt-2 text-[13px] leading-relaxed text-zinc-400">
-                    {item.description}
-                  </p>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[10px] font-semibold text-blue-400">
+                        {item.step}
+                      </span>
+                      <h3 className="text-sm font-semibold tracking-tight text-zinc-100">
+                        {item.title}
+                      </h3>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                      {item.description}
+                    </p>
+                  </div>
                 </div>
               );
             })}
@@ -309,7 +507,7 @@ export function AgentSealLanding({
         {/* Live Demo Workspace */}
         <section
           id="demo"
-          className="relative mx-auto w-full max-w-6xl scroll-mt-20 px-4 pb-20 pt-14 sm:px-6 sm:pt-16"
+          className="relative mx-auto w-full max-w-6xl scroll-mt-20 px-4 pb-20 pt-12 sm:px-6 sm:pt-14"
         >
           <div
             aria-hidden="true"

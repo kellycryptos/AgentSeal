@@ -578,6 +578,7 @@ export function AgentSealWorkspace({
             </div>
 
             <textarea
+              id="agent-prompt"
               value={prompt}
               onChange={(e) => {
                 setPrompt(e.target.value);
