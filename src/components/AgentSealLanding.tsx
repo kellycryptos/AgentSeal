@@ -137,19 +137,21 @@ export function AgentSealLanding({
   return (
     <div className="flex min-h-screen flex-col bg-[#0a0a0f] text-[#f4f4f6]">
       {/* Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0a0a0f]/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0a0a0f]/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
           <a
             href="#"
             className="inline-flex items-center gap-2.5 text-sm font-semibold tracking-tight text-white transition hover:opacity-90"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-blue-500/30 bg-blue-500/10">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/30 bg-gradient-to-b from-blue-500/20 to-blue-500/5 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]">
               <ShieldCheck className="h-4 w-4 text-blue-400" />
             </span>
-            <span>AgentSeal</span>
+            <span className="text-[15px] font-semibold tracking-tight">
+              AgentSeal
+            </span>
           </a>
 
-          <nav className="flex items-center gap-4">
+          <nav className="flex items-center gap-3.5 sm:gap-4">
             <a
               href={DOCS_URL}
               target="_blank"
@@ -159,12 +161,12 @@ export function AgentSealLanding({
               <BookOpen className="h-3.5 w-3.5" />
               Docs
             </a>
-            <span className="h-3.5 w-px bg-white/10" aria-hidden="true" />
+            <span className="h-4 w-px bg-white/10" aria-hidden="true" />
             <a
               href={GITHUB_URL}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:border-white/30 hover:bg-white/[0.07]"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/[0.12] bg-[#12151f] px-3.5 py-1.5 text-xs font-medium text-zinc-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition hover:border-white/25 hover:bg-[#171b28]"
             >
               <GitHubMark className="h-3.5 w-3.5" />
               GitHub
@@ -173,28 +175,38 @@ export function AgentSealLanding({
         </div>
       </header>
 
-      <main className="flex-1">
+      <main className="relative flex-1">
+        {/* Atmospheric Hero & Architecture Backdrop */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[720px] overflow-hidden"
+        >
+          <div className="bg-hairline-grid absolute inset-0 opacity-70 [mask-image:radial-gradient(ellipse_85%_65%_at_50%_18%,#000_25%,transparent_100%)]" />
+          <div className="absolute -top-24 left-1/2 h-[420px] w-[760px] -translate-x-1/2 rounded-full bg-blue-500/[0.11] blur-[110px]" />
+          <div className="absolute right-[10%] top-12 h-[240px] w-[360px] rounded-full bg-sky-400/[0.06] blur-[90px]" />
+        </div>
+
         {/* Hero Section */}
-        <section className="mx-auto w-full max-w-6xl px-4 pb-14 pt-14 sm:px-6 sm:pb-20 sm:pt-20">
+        <section className="relative mx-auto w-full max-w-6xl px-4 pb-14 pt-16 sm:px-6 sm:pb-20 sm:pt-24">
           <div className="max-w-2xl">
-            <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl md:text-6xl">
+            <h1 className="bg-gradient-to-b from-white via-white to-zinc-300 bg-clip-text text-5xl font-bold leading-[1.02] tracking-[-0.035em] text-transparent sm:text-6xl lg:text-[4.5rem]">
               AgentSeal
             </h1>
-            <p className="mt-3 text-lg font-medium tracking-tight text-zinc-200 sm:text-2xl">
+            <p className="mt-4 text-xl font-medium tracking-[-0.015em] text-zinc-200 sm:text-2xl lg:text-[1.65rem]">
               Every AI run, cryptographically locked.
             </p>
-            <p className="mt-4 text-sm leading-relaxed text-zinc-400 sm:text-base">
+            <p className="mt-4 max-w-[36rem] text-[15px] leading-[1.65] text-zinc-400 sm:text-base">
               AgentSeal makes AI outputs verifiable by cryptographically sealing
               each run, storing the evidence on Walrus, and issuing a
               tamper-proof receipt on Arc.
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3">
+            <div className="mt-8 flex flex-wrap items-center gap-3.5">
               <button
                 type="button"
                 onClick={() => void handleConnectWallet()}
                 disabled={isConnecting}
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-5 py-2.5 text-sm font-medium text-white shadow-[0_0_24px_-6px_rgba(59,130,246,0.7)] transition hover:bg-blue-400 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-b from-[#3b82f6] to-[#2563eb] px-5 py-2.5 text-sm font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_-6px_rgba(37,99,235,0.65)] transition hover:-translate-y-px hover:from-[#60a5fa] hover:to-[#3b82f6] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {walletAddress && executionPath === "wallet"
                   ? `Connected (${truncateAddress(walletAddress)})`
@@ -207,21 +219,24 @@ export function AgentSealLanding({
                 type="button"
                 onClick={handleUseDemo}
                 aria-pressed={executionPath === "demo"}
-                className={`inline-flex items-center gap-2 rounded-lg border px-5 py-2.5 text-sm font-medium transition ${
+                className={`inline-flex items-center justify-center gap-2.5 rounded-lg border px-5 py-2.5 text-sm font-medium backdrop-blur-sm transition ${
                   executionPath === "demo"
-                    ? "border-blue-500/45 bg-blue-500/[0.09] text-white shadow-[0_0_0_1px_rgba(59,130,246,0.2)] hover:border-blue-400/60"
-                    : "border-white/15 bg-white/[0.02] text-zinc-300 hover:border-white/30 hover:text-white"
+                    ? "border-blue-400/40 bg-[#121624]/90 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_0_24px_-8px_rgba(59,130,246,0.45)] hover:border-blue-400/60 hover:bg-[#161b2c]"
+                    : "border-white/[0.12] bg-[#10121a]/80 text-zinc-300 hover:border-white/25 hover:bg-[#141824] hover:text-white"
                 }`}
               >
                 {executionPath === "demo" && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-60" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-400" />
+                  </span>
                 )}
-                Use Server-Side (Demo)
+                <span>Use Server-Side (Demo)</span>
               </button>
             </div>
 
             {walletNotice && (
-              <p className="mt-3 font-mono text-xs text-blue-300/90">
+              <p className="mt-3.5 font-mono text-xs text-blue-300/90">
                 {walletNotice}
               </p>
             )}
@@ -231,9 +246,9 @@ export function AgentSealLanding({
         {/* How It Works */}
         <section
           id="how-it-works"
-          className="mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6 sm:pb-24"
+          className="relative mx-auto w-full max-w-6xl px-4 pb-20 sm:px-6 sm:pb-28"
         >
-          <h2 className="mb-8 text-center text-lg font-semibold tracking-tight text-zinc-100 sm:text-xl">
+          <h2 className="mb-9 text-center text-lg font-semibold tracking-tight text-zinc-100 sm:text-xl">
             How it works
           </h2>
 
@@ -243,18 +258,22 @@ export function AgentSealLanding({
               return (
                 <div
                   key={item.step}
-                  className="relative flex flex-col items-center rounded-xl border border-white/[0.08] bg-[#101219]/90 px-5 pb-6 pt-8 text-center transition hover:border-blue-500/30 hover:bg-[#121521]"
+                  className="group relative flex flex-col items-center overflow-hidden rounded-xl border border-white/[0.08] bg-gradient-to-b from-[#131724]/95 to-[#0d1018]/95 px-6 pb-7 pt-10 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition duration-200 hover:-translate-y-1 hover:border-blue-500/35 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_16px_36px_-14px_rgba(59,130,246,0.32)]"
                 >
-                  <span className="absolute left-3.5 top-3.5 inline-flex h-5 w-5 items-center justify-center rounded bg-blue-500 font-mono text-[11px] font-semibold text-white">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-blue-500/[0.06] to-transparent opacity-0 transition duration-200 group-hover:opacity-100"
+                  />
+                  <span className="absolute left-3.5 top-3.5 inline-flex h-5 w-5 items-center justify-center rounded-md bg-blue-500 font-mono text-[11px] font-semibold text-white shadow-[0_2px_10px_rgba(59,130,246,0.45)]">
                     {item.step}
                   </span>
-                  <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg border border-blue-500/20 bg-blue-500/10">
-                    <Icon className="h-5 w-5 text-blue-400" />
+                  <div className="mb-4 flex h-13 w-13 items-center justify-center rounded-2xl border border-blue-400/20 bg-gradient-to-b from-blue-500/15 to-blue-500/[0.03] shadow-[0_0_24px_-6px_rgba(59,130,246,0.35)] transition duration-200 group-hover:scale-105 group-hover:border-blue-400/35">
+                    <Icon className="h-6 w-6 text-blue-400" strokeWidth={1.75} />
                   </div>
-                  <h3 className="text-sm font-semibold tracking-tight text-zinc-100">
+                  <h3 className="text-[15px] font-semibold tracking-tight text-zinc-100">
                     {item.title}
                   </h3>
-                  <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                  <p className="mt-2 text-[13px] leading-relaxed text-zinc-400">
                     {item.description}
                   </p>
                 </div>
@@ -266,8 +285,12 @@ export function AgentSealLanding({
         {/* Live Demo Workspace */}
         <section
           id="demo"
-          className="mx-auto w-full max-w-6xl scroll-mt-20 border-t border-white/[0.08] px-4 pb-20 pt-12 sm:px-6 sm:pt-16"
+          className="relative mx-auto w-full max-w-6xl scroll-mt-20 px-4 pb-20 pt-14 sm:px-6 sm:pt-16"
         >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent sm:inset-x-6"
+          />
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold tracking-tight text-zinc-100 sm:text-lg">
               Live Demo

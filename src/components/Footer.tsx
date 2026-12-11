@@ -14,7 +14,6 @@ interface FooterLink {
 }
 
 const GITHUB_URL = "https://github.com/kellycryptos/AgentSeal";
-const MORSE_DOCS_URL = "https://docs.morsecms.xyz";
 const WALRUS_URL = "https://www.walrus.xyz";
 
 /** Minimal site footer linking to the demo, repository, and underlying networks. */
@@ -31,8 +30,7 @@ export function Footer({
   const links: FooterLink[] = [
     ...(showDemoLink ? [{ label: "Demo", href: "#demo" }] : []),
     { label: "GitHub", href: GITHUB_URL, external: true },
-    { label: "Arc Explorer", href: arcExplorerUrl, external: true },
-    { label: "Morse", href: MORSE_DOCS_URL, external: true },
+    { label: "Arc", href: arcExplorerUrl, external: true },
     { label: "Walrus", href: WALRUS_URL, external: true },
   ];
 
