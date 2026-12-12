@@ -94,13 +94,13 @@ Inside the **Verify Seal** inspector, AgentSeal fetches the Arc transaction call
 
 | Integration | Primitive / SDK Surface | Source Reference |
 | --- | --- | --- |
-| **Arc L1 (`5042` / `5042002`)** | `viem` native USDC settlement (`parseUnits(amount, 18)`), client `buildClientArcTxRequest`, on-chain `verifyClientArcReceipt`, and RPC `getTransaction` lookup | [src/lib/arc.ts](src/lib/arc.ts#L20-L339) |
-| **Morse & Walrus (`@arcadiasystems/morse-sdk`)** | `createPublication`, `createCollection`, `addEntryFromBytes` (v1), `walrus.uploadBlob` + `publishDirect` (Rev #2), Aggregator HTTP read | [src/lib/morse.ts](src/lib/morse.ts#L160-L477) |
-| **Canonical Hash & Calldata Codec** | Recursive `canonicalJson`, `computePayloadSha256`, `encodeCalldataHex`, `decodeCalldataHex` | [src/lib/crypto.ts](src/lib/crypto.ts#L11-L84) |
-| **Split Seal Orchestration & Wallet Flow** | `prepareSealRun`, `finalizeSealRun`, EIP-1193 chain switch/add (`wallet_addEthereumChain`) & `eth_sendTransaction` | [seal-service.ts](src/lib/seal-service.ts#L65-L194) · [wallet-client.ts](src/lib/wallet-client.ts#L20-L114) |
-| **Cross-Chain Verifier** | `verifySealReference` validating Arc calldata digest, Walrus blob parity, and tamper overrides | [src/lib/verify.ts](src/lib/verify.ts#L101-L277) |
-| **Multi-Provider Agent + Demo Fallback** | Auto-detects `GEMINI_API_KEY` → `OPENAI_API_KEY` → `GROQ_API_KEY` with deterministic offline fixtures | [src/lib/agent.ts](src/lib/agent.ts#L281-L433) |
-| **API & Landing / Studio UI** | `/api/seal`, `/api/seal/prepare`, `/api/seal/finalize`, `/api/verify`, landing shell, 4-step pipeline, Receipt Box, Break & Verify, and footer | [seal/route.ts](src/app/api/seal/route.ts#L12-L53) · [prepare/route.ts](src/app/api/seal/prepare/route.ts#L7-L30) · [finalize/route.ts](src/app/api/seal/finalize/route.ts#L9-L55) · [verify/route.ts](src/app/api/verify/route.ts#L17-L71) · [AgentSealLanding.tsx](src/components/AgentSealLanding.tsx#L78-L566) · [AgentSealWorkspace.tsx](src/components/AgentSealWorkspace.tsx#L112-L1069) · [Footer.tsx](src/components/Footer.tsx#L20-L82) |
+| **Arc L1 (`5042` / `5042002`)** | `viem` native USDC settlement (`parseUnits(amount, 18)`), network config (`DEFAULT_NETWORK_CONFIGS`), client `buildClientArcTxRequest`, on-chain `verifyClientArcReceipt`, and RPC `getTransaction` lookup | [arc.ts](src/lib/arc.ts#L20-L405) · [networks.ts](src/lib/networks.ts#L1-L57) |
+| **Morse & Walrus (`@arcadiasystems/morse-sdk`)** | `createPublication`, `createCollection`, `addEntryFromBytes` (v1), `walrus.uploadBlob` + `publishDirect` (Rev #2), Aggregator HTTP read (Testnet & Mainnet) | [morse.ts](src/lib/morse.ts#L22-L542) |
+| **Canonical Hash & Calldata Codec** | Recursive `canonicalJson`, `computePayloadSha256`, `encodeCalldataHex`, `decodeCalldataHex` | [crypto.ts](src/lib/crypto.ts#L11-L84) |
+| **Split Seal Orchestration & Wallet Flow** | `prepareSealRun`, `finalizeSealRun`, EIP-6963 discovery, `switchOrAddArcChain` (`wallet_addEthereumChain`) & `eth_sendTransaction` | [seal-service.ts](src/lib/seal-service.ts#L73-L208) · [wallet-client.ts](src/lib/wallet-client.ts#L46-L233) |
+| **Cross-Chain Verifier** | `verifySealReference` validating Arc calldata digest, Walrus blob parity, and tamper overrides | [verify.ts](src/lib/verify.ts#L101-L326) |
+| **Multi-Provider Agent + Demo Fallback** | Auto-detects `GEMINI_API_KEY` → `OPENAI_API_KEY` → `GROQ_API_KEY` with deterministic offline fixtures | [agent.ts](src/lib/agent.ts#L281-L433) |
+| **API & Landing / Studio UI** | `/api/seal`, `/api/seal/prepare`, `/api/seal/finalize`, `/api/verify`, Testnet/Mainnet switcher, EIP-6963 wallet connect, Receipt Box, Break & Verify, and footer | [seal/route.ts](src/app/api/seal/route.ts#L12-L56) · [prepare/route.ts](src/app/api/seal/prepare/route.ts#L7-L32) · [finalize/route.ts](src/app/api/seal/finalize/route.ts#L9-L63) · [verify/route.ts](src/app/api/verify/route.ts#L18-L78) · [AgentSealLanding.tsx](src/components/AgentSealLanding.tsx#L92-L798) · [AgentSealWorkspace.tsx](src/components/AgentSealWorkspace.tsx#L120-L1320) · [Footer.tsx](src/components/Footer.tsx#L20-L82) |
 
 ---
 
@@ -132,20 +132,20 @@ Copy [`.env.example`](.env.example) to `.env.local` to switch from Demo Mode to 
 | --- | --- | --- |
 | `GEMINI_API_KEY` / `OPENAI_API_KEY` / `GROQ_API_KEY` | `—` | Auto-detected in that order; falls back to Demo Mode fixtures when unset |
 | `LLM_MODEL` | Provider default | Optional model override (`gemini-2.5-flash`, `gpt-4o-mini`, `llama-3.3-70b-versatile`) |
-| `ARC_NETWORK` | `testnet` | `testnet` (Chain ID `5042002`) or `mainnet` (Chain ID `5042`) |
-| `ARC_RPC_URL` | Network default | Overrides `https://rpc.testnet.arc.io` or `https://rpc.mainnet.arc.io` |
-| `ARC_EXPLORER_URL` | Network default | Overrides `https://explorer.testnet.arc.io` or `https://explorer.arc.io` |
+| `ARC_NETWORK` | `mainnet` | `mainnet` (Chain ID `5042`) or `testnet` (Chain ID `5042002`) |
+| `ARC_RPC_URL` | Network default | Overrides `https://rpc.mainnet.arc.io` or `https://rpc.testnet.arc.io` |
+| `ARC_EXPLORER_URL` | Network default | Overrides `https://explorer.arc.io` or `https://explorer.testnet.arc.io` |
 | `ARC_CHAIN_ID` | Network default | Optional numeric chain ID override |
-| `ARC_PRIVATE_KEY` | `—` | EVM hex key funded with native USDC for gas + receipt transfer |
-| `ARC_RECIPIENT_ADDRESS` | Signer address | Recipient address for the Arc receipt transfer |
+| `ARC_PRIVATE_KEY` | `—` | EVM hex key funded with native USDC for gas + receipt transfer (shared across Mainnet & Testnet unless overridden) |
+| `ARC_RECIPIENT_ADDRESS` | Signer address | Recipient address for the Arc receipt transfer (shared unless overridden) |
 | `ARC_RECEIPT_USDC` | `0.0001` | Native USDC transfer value (18-decimal gas unit on Arc) |
-| `MORSE_NETWORK` | `testnet` | `testnet` or `mainnet` for Sui + Walrus |
-| `MORSE_PRIVATE_KEY` | `—` | Bech32 `suiprivkey1...` funded with SUI + WAL |
+| `MORSE_NETWORK` | `mainnet` | `mainnet` or `testnet` for Sui + Walrus |
+| `MORSE_PRIVATE_KEY` | `—` | Bech32 `suiprivkey1...` funded with SUI + WAL (shared across Mainnet & Testnet unless overridden) |
 | `MORSE_PUBLICATION_ID` | Auto-created | Existing Morse publication object ID |
 | `MORSE_PUBLISHER_CAP_ID` | Auto-discovered | Existing Morse `PublisherCap` object ID |
 | `WALRUS_AGGREGATOR_URL` | Network default | Overrides Walrus testnet/mainnet aggregator endpoint |
 
-> **Mainnet Note:** Public Morse entries (`addEntryFromBytes` + `publishDirect`) run on Walrus mainnet with SUI + WAL only and do not require commercial Seal key-server credentials. Network-scoped overrides (`ARC_TESTNET_*`, `ARC_MAINNET_*`, `MORSE_TESTNET_*`, `MORSE_MAINNET_*`, `WALRUS_TESTNET_*`, `WALRUS_MAINNET_*`) are also supported in [`.env.example`](.env.example) so live Testnet and Mainnet keys can coexist cleanly when switching in the UI.
+> **Mainnet Note:** Public Morse entries (`addEntryFromBytes` + `publishDirect`) run on Walrus mainnet with SUI + WAL only and do not require commercial Seal key-server credentials. Generic `ARC_PRIVATE_KEY`, `ARC_RECIPIENT_ADDRESS`, `ARC_RECEIPT_USDC`, and `MORSE_PRIVATE_KEY` work on **both** Mainnet and Testnet automatically; network-scoped overrides (`ARC_TESTNET_*`, `ARC_MAINNET_*`, `MORSE_TESTNET_*`, `MORSE_MAINNET_*`, `WALRUS_TESTNET_*`, `WALRUS_MAINNET_*`) remain supported in [`.env.example`](.env.example) when you want separate keys, RPC URLs, or Sui object IDs per network.
 
 ---
 
@@ -159,7 +159,8 @@ Executes the prompt, hashes the canonical payload, stores v1 on Morse/Walrus, se
 // Request
 {
   "prompt": "Audit an ERC-4626 tokenized vault...",
-  "presetId": "smart-contract-audit"
+  "presetId": "smart-contract-audit",
+  "network": "mainnet"
 }
 ```
 
@@ -169,18 +170,19 @@ Returns `200 OK` with a `SealReceipt` containing `mode`, `arcNetwork`, `morseNet
 
 Split endpoints used when sealing via a connected browser wallet:
 
-1. **`POST /api/seal/prepare`** accepts `{ prompt, presetId? }`, runs the AI prompt, hashes `agentseal.v1`, publishes v1 to Walrus via Morse, and returns `{ llmMode, morseMode, sha256, payload, morse, arcTxRequest }`.
+1. **`POST /api/seal/prepare`** accepts `{ prompt, presetId?, network? }`, runs the AI prompt, hashes `agentseal.v1`, publishes v1 to Walrus via Morse on the selected network, and returns `{ llmMode, morseMode, sha256, payload, morse, arcTxRequest }`.
 2. The client submits `arcTxRequest` (`to`, `valueHex`, `data`) on Arc (`5042002` or `5042`) via `eth_sendTransaction`.
-3. **`POST /api/seal/finalize`** accepts `{ llmMode, payload, morse, arcTxHash, warnings? }`, recomputes `sha256`, confirms on-chain via `verifyClientArcReceipt` that the Arc transaction succeeded with matching calldata, appends Morse Revision #2, and returns the completed `SealReceipt`.
+3. **`POST /api/seal/finalize`** accepts `{ network?, llmMode, payload, morse, arcTxHash, warnings? }`, recomputes `sha256`, confirms on-chain via `verifyClientArcReceipt` that the Arc transaction succeeded with matching calldata, appends Morse Revision #2, and returns the completed `SealReceipt`.
 
-### `POST /api/verify` & `GET /api/verify?query=<ref>`
+### `POST /api/verify` & `GET /api/verify?query=<ref>&network=testnet|mainnet`
 
-Verifies an `arcTxHash`, `morseEntryId`, or `walrusBlobId` against Arc calldata and Walrus payload content. Accepts an optional `tamperedAnswer` string on `POST` to demonstrate live hash mismatch detection.
+Verifies an `arcTxHash`, `morseEntryId`, or `walrusBlobId` against Arc calldata and Walrus payload content. Accepts optional `network` (`"testnet" | "mainnet"`) and `tamperedAnswer` string on `POST` to demonstrate live hash mismatch detection.
 
 ```json
 // Request
 {
-  "query": "0x531627877ba35978cbfe00e33abb86933d00ae28c12fb7fa7cedf06652e56dcb"
+  "query": "0x531627877ba35978cbfe00e33abb86933d00ae28c12fb7fa7cedf06652e56dcb",
+  "network": "mainnet"
 }
 ```
 
@@ -217,13 +219,14 @@ AgentSeal/
 │       ├── crypto.ts                       # Canonical JSON, SHA-256 & calldata codec
 │       ├── demo-store.ts                   # Zero-env receipt index & sample fixture
 │       ├── morse.ts                        # Morse SDK v1 upload + Rev #2 back-link
+│       ├── networks.ts                     # Default Arc + Walrus Testnet/Mainnet configs
 │       ├── presets.ts                      # 3 instant judge presets
 │       ├── seal-service.ts                 # Shared prepare/finalize pipeline & Zod schemas
 │       ├── types.ts                        # Shared protocol types
 │       ├── verify.ts                       # Cryptographic verification engine
-│       └── wallet-client.ts                # EIP-1193 Arc chain switcher & tx sender
+│       └── wallet-client.ts                # EIP-6963/1193 Arc chain switcher & tx sender
 └── tests/
-    └── agentseal.test.ts                   # 6 unit & end-to-end verification tests
+    └── agentseal.test.ts                   # 8 unit & end-to-end verification tests
 ```
 
 ---
@@ -234,4 +237,5 @@ AgentSeal/
 npm run typecheck
 npm test
 npm run build
+npm audit --omit=dev
 ```

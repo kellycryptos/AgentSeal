@@ -20,21 +20,22 @@ import type {
 const COLLECTION_NAME = "agentseal";
 
 export function getMorseNetwork(): ChainNetwork {
-  return process.env.MORSE_NETWORK?.trim().toLowerCase() === "mainnet"
-    ? "mainnet"
-    : "testnet";
+  return process.env.MORSE_NETWORK?.trim().toLowerCase() === "testnet"
+    ? "testnet"
+    : "mainnet";
 }
 
 function pickMorseEnv(
   network: ChainNetwork,
   testnetKey: string,
   mainnetKey: string,
-  genericKey: string
+  genericKey: string,
+  allowCrossNetworkFallback = false
 ): string | undefined {
   const scoped =
     network === "mainnet" ? process.env[mainnetKey] : process.env[testnetKey];
   if (scoped?.trim()) return scoped.trim();
-  if (network === getMorseNetwork()) {
+  if (allowCrossNetworkFallback || network === getMorseNetwork()) {
     const generic = process.env[genericKey];
     if (generic?.trim()) return generic.trim();
   }
@@ -46,7 +47,8 @@ function getMorsePrivateKey(network = getMorseNetwork()): string | undefined {
     network,
     "MORSE_TESTNET_PRIVATE_KEY",
     "MORSE_MAINNET_PRIVATE_KEY",
-    "MORSE_PRIVATE_KEY"
+    "MORSE_PRIVATE_KEY",
+    true
   );
 }
 

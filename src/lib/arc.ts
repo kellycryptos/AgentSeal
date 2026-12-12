@@ -27,21 +27,22 @@ import type { ArcTxRequest, ChainNetwork, ExecutionMode } from "./types";
 export { ARC_MAINNET_CHAIN_ID, ARC_TESTNET_CHAIN_ID };
 
 export function getArcNetwork(): ChainNetwork {
-  return process.env.ARC_NETWORK?.trim().toLowerCase() === "mainnet"
-    ? "mainnet"
-    : "testnet";
+  return process.env.ARC_NETWORK?.trim().toLowerCase() === "testnet"
+    ? "testnet"
+    : "mainnet";
 }
 
 function pickArcEnv(
   network: ChainNetwork,
   testnetKey: string,
   mainnetKey: string,
-  genericKey: string
+  genericKey: string,
+  allowCrossNetworkFallback = false
 ): string | undefined {
   const scoped =
     network === "mainnet" ? process.env[mainnetKey] : process.env[testnetKey];
   if (scoped?.trim()) return scoped.trim();
-  if (network === getArcNetwork()) {
+  if (allowCrossNetworkFallback || network === getArcNetwork()) {
     const generic = process.env[genericKey];
     if (generic?.trim()) return generic.trim();
   }
@@ -135,18 +136,21 @@ function getArcPrivateKey(network = getArcNetwork()): string | undefined {
     network,
     "ARC_TESTNET_PRIVATE_KEY",
     "ARC_MAINNET_PRIVATE_KEY",
-    "ARC_PRIVATE_KEY"
+    "ARC_PRIVATE_KEY",
+    true
   );
 }
 
 function getArcRecipientAddress(
   network = getArcNetwork()
 ): `0x${string}` | null {
-  const scopedRecipient =
-    network === "mainnet"
-      ? process.env.ARC_MAINNET_RECIPIENT_ADDRESS?.trim()
-      : process.env.ARC_TESTNET_RECIPIENT_ADDRESS?.trim();
-  const configured = scopedRecipient || process.env.ARC_RECIPIENT_ADDRESS?.trim();
+  const configured = pickArcEnv(
+    network,
+    "ARC_TESTNET_RECIPIENT_ADDRESS",
+    "ARC_MAINNET_RECIPIENT_ADDRESS",
+    "ARC_RECIPIENT_ADDRESS",
+    true
+  );
   if (configured && isAddress(configured)) {
     return configured as `0x${string}`;
   }
@@ -164,14 +168,14 @@ function getArcRecipientAddress(
 export function getArcReceiptUsdcAmount(
   network = getArcNetwork()
 ): string {
-  const scoped =
-    network === "mainnet"
-      ? process.env.ARC_MAINNET_RECEIPT_USDC?.trim()
-      : process.env.ARC_TESTNET_RECEIPT_USDC?.trim();
   return (
-    scoped ||
-    process.env.ARC_RECEIPT_USDC?.trim() ||
-    DEFAULT_NETWORK_CONFIGS[network].receiptUsdc
+    pickArcEnv(
+      network,
+      "ARC_TESTNET_RECEIPT_USDC",
+      "ARC_MAINNET_RECEIPT_USDC",
+      "ARC_RECEIPT_USDC",
+      true
+    ) || DEFAULT_NETWORK_CONFIGS[network].receiptUsdc
   );
 }
 

@@ -6,8 +6,10 @@ import { runAgentPrompt } from "../src/lib/agent";
 import {
   ARC_MAINNET_CHAIN_ID,
   ARC_TESTNET_CHAIN_ID,
+  buildClientArcTxRequest,
   getArcChainId,
   getArcExplorerTxUrl,
+  getArcNetwork,
   getArcRpcUrl,
   sendArcReceipt,
   verifyClientArcReceipt,
@@ -47,15 +49,39 @@ test("calldata encode/decode roundtrips SHA-256 + Walrus + Morse binding", () =>
   assert.deepEqual(decoded.binding, binding);
 });
 
-test("Arc network configuration supports both Testnet (5042002) and Mainnet (5042)", () => {
-  assert.equal(getArcChainId("testnet"), ARC_TESTNET_CHAIN_ID);
-  assert.equal(getArcChainId("mainnet"), ARC_MAINNET_CHAIN_ID);
-  assert.equal(getArcRpcUrl("testnet"), "https://rpc.testnet.arc.io");
-  assert.equal(getArcRpcUrl("mainnet"), "https://rpc.mainnet.arc.io");
-  assert.equal(
-    getArcExplorerTxUrl("0xabc", "mainnet"),
-    "https://explorer.arc.io/tx/0xabc"
-  );
+test("Arc network configuration defaults to Mainnet (5042) and supports Testnet (5042002)", () => {
+  const savedNetwork = process.env.ARC_NETWORK;
+  const savedKey = process.env.ARC_PRIVATE_KEY;
+  delete process.env.ARC_NETWORK;
+  process.env.ARC_PRIVATE_KEY = `0x${"1".repeat(64)}`;
+
+  try {
+    assert.equal(getArcNetwork(), "mainnet");
+    assert.equal(getArcChainId("testnet"), ARC_TESTNET_CHAIN_ID);
+    assert.equal(getArcChainId("mainnet"), ARC_MAINNET_CHAIN_ID);
+    assert.equal(getArcRpcUrl("testnet"), "https://rpc.testnet.arc.io");
+    assert.equal(getArcRpcUrl("mainnet"), "https://rpc.mainnet.arc.io");
+    assert.equal(
+      getArcExplorerTxUrl("0xabc", "mainnet"),
+      "https://explorer.arc.io/tx/0xabc"
+    );
+
+    // Same ARC_PRIVATE_KEY applies across both Testnet and Mainnet
+    const binding = {
+      sha256: "a".repeat(64),
+      walrusBlobId: "blob123",
+      morseEntryId: "entry123",
+    };
+    const mainnetReq = buildClientArcTxRequest(binding, "mainnet");
+    const testnetReq = buildClientArcTxRequest(binding, "testnet");
+    assert.ok(mainnetReq.to);
+    assert.equal(mainnetReq.to, testnetReq.to);
+  } finally {
+    if (savedNetwork === undefined) delete process.env.ARC_NETWORK;
+    else process.env.ARC_NETWORK = savedNetwork;
+    if (savedKey === undefined) delete process.env.ARC_PRIVATE_KEY;
+    else process.env.ARC_PRIVATE_KEY = savedKey;
+  }
 });
 
 test("zero-env 4-step two-way lock seal & verify succeeds", async () => {
