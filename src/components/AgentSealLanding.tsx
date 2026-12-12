@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowRight,
@@ -18,16 +18,13 @@ import {
 } from "lucide-react";
 import type { PromptPreset } from "@/lib/presets";
 import type { SealReceipt, VerifyResult } from "@/lib/types";
+import { getEthereumProvider } from "@/lib/wallet-client";
 import { AgentSealWorkspace, type ExecutionPath } from "./AgentSealWorkspace";
 import { Footer } from "./Footer";
 
 interface AgentSealLandingProps {
   presets: PromptPreset[];
   initialReceipt: SealReceipt;
-}
-
-interface Eip1193Provider {
-  request: (args: { method: string }) => Promise<string[]>;
 }
 
 const GITHUB_URL = "https://github.com/kellycryptos/AgentSeal";
@@ -92,6 +89,30 @@ export function AgentSealLanding({
     null
   );
 
+  useEffect(() => {
+    const provider = getEthereumProvider();
+    if (!provider?.on || !provider?.removeListener) return;
+
+    const handleAccountsChanged = (accounts: unknown) => {
+      const list = Array.isArray(accounts) ? accounts : [];
+      const next = typeof list[0] === "string" ? list[0] : null;
+      setWalletAddress(next);
+      if (!next) {
+        setExecutionPath("demo");
+        setWalletNotice(
+          "Wallet disconnected — continuing with Server-Side (Demo)."
+        );
+      } else {
+        setWalletNotice(
+          `Connected ${truncateMiddle(next, 6, 4)} — Run & Seal pays Arc USDC from your wallet.`
+        );
+      }
+    };
+
+    provider.on("accountsChanged", handleAccountsChanged);
+    return () => provider.removeListener?.("accountsChanged", handleAccountsChanged);
+  }, []);
+
   function scrollToDemo(focusPrompt = false) {
     document.getElementById("demo")?.scrollIntoView({ behavior: "smooth" });
     if (focusPrompt) {
@@ -103,9 +124,7 @@ export function AgentSealLanding({
 
   async function handleConnectWallet() {
     setWalletNotice(null);
-    const provider = (
-      window as unknown as { ethereum?: Eip1193Provider }
-    ).ethereum;
+    const provider = getEthereumProvider();
 
     if (!provider) {
       setExecutionPath("demo");
@@ -115,17 +134,26 @@ export function AgentSealLanding({
       return;
     }
 
+    if (walletAddress) {
+      setExecutionPath("wallet");
+      setWalletNotice(
+        `Connected ${truncateMiddle(walletAddress, 6, 4)} — Run & Seal pays Arc USDC from your wallet.`
+      );
+      scrollToDemo(false);
+      return;
+    }
+
     setIsConnecting(true);
     try {
-      const accounts = await provider.request({
+      const accounts = (await provider.request({
         method: "eth_requestAccounts",
-      });
+      })) as string[] | undefined;
       const firstAccount = accounts?.[0];
       if (firstAccount) {
         setWalletAddress(firstAccount);
         setExecutionPath("wallet");
         setWalletNotice(
-          `Connected ${truncateMiddle(firstAccount, 6, 4)} — ready in Live Demo.`
+          `Connected ${truncateMiddle(firstAccount, 6, 4)} — Run & Seal pays Arc USDC from your wallet.`
         );
       } else {
         setExecutionPath("demo");

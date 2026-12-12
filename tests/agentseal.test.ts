@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MarkdownContent } from "../src/components/MarkdownContent";
 import { runAgentPrompt } from "../src/lib/agent";
 import {
   ARC_MAINNET_CHAIN_ID,
@@ -222,4 +224,23 @@ test("split prepareSealRun + finalizeSealRun roundtrips wallet calldata and veri
   } finally {
     Object.assign(process.env, savedKeys);
   }
+});
+
+test("MarkdownContent preserves ordered list start numbers across interrupted paragraphs", () => {
+  const sample = [
+    "1. **First Risk** — First detail.",
+    "",
+    "*Mitigation:* Guard one.",
+    "",
+    "2. **Second Risk** — Second detail.",
+    "",
+    "*Mitigation:* Guard two.",
+    "",
+    "3. **Third Risk** — Third detail.",
+  ].join("\n");
+
+  const html = renderToStaticMarkup(MarkdownContent({ content: sample }));
+  assert.ok(html.includes('<ol start="1"'));
+  assert.ok(html.includes('<ol start="2"'));
+  assert.ok(html.includes('<ol start="3"'));
 });

@@ -114,8 +114,10 @@ export function MarkdownContent({
       continue;
     }
 
-    // Ordered list (allow blank lines between numbered items)
-    if (/^\d+\.\s+/.test(trimmed)) {
+    // Ordered list (preserve start number across interrupted sections and allow blank lines)
+    const firstOrderedMatch = trimmed.match(/^(\d+)\.\s+/);
+    if (firstOrderedMatch) {
+      const startNumber = Number(firstOrderedMatch[1]);
       const items: string[] = [];
       while (i < lines.length) {
         const cur = lines[i].trim();
@@ -142,6 +144,7 @@ export function MarkdownContent({
       blocks.push(
         <ol
           key={key++}
+          start={startNumber}
           className={`list-decimal space-y-1.5 pl-5 marker:font-mono marker:text-zinc-400 ${textTone}`}
         >
           {items.map((item, idx) => (
