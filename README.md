@@ -45,10 +45,11 @@ AI outputs delivered by centralized APIs can be silently altered after generatio
 
 Neither record stands in isolation: **Arc calldata commits to the Walrus payload, and Morse Revision #2 commits back to the Arc transaction.**
 
-### Execution Modes
+### Execution Modes & Network Switching
 
-- **Server-Side / Demo (Default):** Zero-barrier path requiring no wallet extension or `.env` configuration. `POST /api/seal` executes all 4 steps server-side (using configured keys or deterministic offline demo fixtures).
-- **Connected Wallet (`Connect Wallet`):** Split client-signed path. The server prepares the AI output and Walrus v1 entry (`/api/seal/prepare`), the browser wallet switches/adds Arc (`5042002` / `5042`) and signs the USDC + calldata transaction via `eth_sendTransaction`, and `/api/seal/finalize` confirms the Arc tx receipt and calldata on-chain before committing Morse Revision #2.
+- **Testnet / Mainnet Switching:** Switch seamlessly between **Arc Testnet (`5042002`)** and **Arc Mainnet (`5042`)** in the navbar or workspace toolbar. Switching updates Arc RPC/explorer URLs and switches Morse/Walrus to the matching Sui/Walrus network.
+- **Use Server-Side (Demo) (Default):** Zero-barrier path requiring no wallet extension or `.env` configuration. `POST /api/seal` executes all 4 steps server-side (using configured keys or deterministic offline demo fixtures).
+- **Connected Wallet (`Connect Wallet`):** Supports standard EVM wallets (MetaMask, Rabby, and EIP-6963 wallets) with connect, disconnect, and wrong-network switch prompts. The server prepares the AI output and Walrus v1 entry (`/api/seal/prepare`), the browser wallet switches/adds Arc (`5042002` / `5042`) and signs the USDC + calldata transaction via `eth_sendTransaction`, and `/api/seal/finalize` confirms the Arc tx receipt and calldata on-chain before committing Morse Revision #2. Users can toggle freely between **Use Server-Side (Demo)** and **Wallet (USDC)** while connected.
 
 ---
 
@@ -144,7 +145,7 @@ Copy [`.env.example`](.env.example) to `.env.local` to switch from Demo Mode to 
 | `MORSE_PUBLISHER_CAP_ID` | Auto-discovered | Existing Morse `PublisherCap` object ID |
 | `WALRUS_AGGREGATOR_URL` | Network default | Overrides Walrus testnet/mainnet aggregator endpoint |
 
-> **Mainnet Note:** Public Morse entries (`addEntryFromBytes` + `publishDirect`) run on Walrus mainnet with SUI + WAL only and do not require commercial Seal key-server credentials.
+> **Mainnet Note:** Public Morse entries (`addEntryFromBytes` + `publishDirect`) run on Walrus mainnet with SUI + WAL only and do not require commercial Seal key-server credentials. Network-scoped overrides (`ARC_TESTNET_*`, `ARC_MAINNET_*`, `MORSE_TESTNET_*`, `MORSE_MAINNET_*`, `WALRUS_TESTNET_*`, `WALRUS_MAINNET_*`) are also supported in [`.env.example`](.env.example) so live Testnet and Mainnet keys can coexist cleanly when switching in the UI.
 
 ---
 
