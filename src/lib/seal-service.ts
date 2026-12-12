@@ -1,14 +1,20 @@
 import { z } from "zod";
 import { runAgentPrompt } from "./agent";
-import { type ArcReceiptResult, buildClientArcTxRequest } from "./arc";
+import {
+  type ArcReceiptResult,
+  buildClientArcTxRequest,
+  getArcNetwork,
+} from "./arc";
 import { computePayloadSha256 } from "./crypto";
 import { saveReceiptToStore } from "./demo-store";
 import {
   appendArcLinkRevision,
+  getMorseNetwork,
   type MorseStoreResult,
   storePayloadOnMorse,
 } from "./morse";
 import type {
+  ChainNetwork,
   ExecutionMode,
   MorseArcLinkPayload,
   PreparedMorseMeta,
@@ -24,9 +30,11 @@ export const SealPromptSchema = z.object({
     .min(3, "Prompt must be at least 3 characters")
     .max(8000, "Prompt is too long"),
   presetId: z.string().trim().max(80).optional(),
+  network: z.enum(["testnet", "mainnet"]).optional(),
 });
 
 export const SealFinalizeSchema = z.object({
+  network: z.enum(["testnet", "mainnet"]).optional(),
   llmMode: z.enum(["live", "demo"]),
   payload: z.object({
     version: z.literal("agentseal.v1"),
@@ -64,9 +72,12 @@ export const SealFinalizeSchema = z.object({
  */
 export async function prepareSealRun(
   prompt: string,
-  presetId?: string
+  presetId?: string,
+  network?: ChainNetwork
 ): Promise<PreparedSealResponse> {
   const warnings: string[] = [];
+  const arcNetwork = network ?? getArcNetwork();
+  const morseNetwork = network ?? getMorseNetwork();
 
   const agentResult = await runAgentPrompt(prompt, presetId);
   if (agentResult.warning) warnings.push(agentResult.warning);
@@ -80,7 +91,7 @@ export async function prepareSealRun(
   };
   const sha256 = computePayloadSha256(payload);
 
-  const morseResult = await storePayloadOnMorse(payload, sha256);
+  const morseResult = await storePayloadOnMorse(payload, sha256, morseNetwork);
   if (morseResult.warning) warnings.push(morseResult.warning);
 
   const morse: PreparedMorseMeta = {
@@ -100,11 +111,14 @@ export async function prepareSealRun(
       : {}),
   };
 
-  const arcTxRequest = buildClientArcTxRequest({
-    sha256,
-    walrusBlobId: morse.walrusBlobId,
-    morseEntryId: morse.morseEntryId,
-  });
+  const arcTxRequest = buildClientArcTxRequest(
+    {
+      sha256,
+      walrusBlobId: morse.walrusBlobId,
+      morseEntryId: morse.morseEntryId,
+    },
+    arcNetwork
+  );
 
   return {
     llmMode: agentResult.mode,

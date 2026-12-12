@@ -13,7 +13,12 @@ import {
   getWalrusBlobUrl,
   verifyMorseArcBackLink,
 } from "./morse";
-import type { SealPayload, SealReceipt, VerifyResult } from "./types";
+import type {
+  ChainNetwork,
+  SealPayload,
+  SealReceipt,
+  VerifyResult,
+} from "./types";
 
 function applyTamperOverride(
   payload: SealPayload,
@@ -100,33 +105,75 @@ function verifyFromStoredReceipt(
 
 export async function verifySealReference(
   query: string,
-  tamperedAnswer?: string
+  tamperedAnswer?: string,
+  network?: ChainNetwork
 ): Promise<VerifyResult> {
   const trimmed = query.trim();
-  const arcNetwork = getArcNetwork();
-  const morseNetwork = getMorseNetwork();
+  const arcNetwork = network ?? getArcNetwork();
+  const morseNetwork = network ?? getMorseNetwork();
+  const alternateArcNetwork: ChainNetwork =
+    arcNetwork === "mainnet" ? "testnet" : "mainnet";
+  const alternateMorseNetwork: ChainNetwork =
+    morseNetwork === "mainnet" ? "testnet" : "mainnet";
 
   // 1) Resolve live Arc txHash directly, or via Morse Revision #2 if given a Morse entryId
   let resolvedTxHash: string | null = isHash(trimmed) ? trimmed : null;
   let preloadedBackLink = false;
-  if (!resolvedTxHash && !trimmed.startsWith("demo_morse_") && trimmed.split(":").length === 3) {
-    const backLink = await fetchMorseArcBackLink(trimmed, morseNetwork);
+  let hintedArcNetwork: ChainNetwork = arcNetwork;
+  let hintedMorseNetwork: ChainNetwork = morseNetwork;
+
+  if (
+    !resolvedTxHash &&
+    !trimmed.startsWith("demo_morse_") &&
+    trimmed.split(":").length === 3
+  ) {
+    let backLink = await fetchMorseArcBackLink(trimmed, morseNetwork);
+    if (!backLink) {
+      backLink = await fetchMorseArcBackLink(trimmed, alternateMorseNetwork);
+      if (backLink) {
+        hintedMorseNetwork = alternateMorseNetwork;
+      }
+    }
     if (backLink && isHash(backLink.arcTxHash)) {
       resolvedTxHash = backLink.arcTxHash;
+      hintedArcNetwork = backLink.arcNetwork;
       preloadedBackLink = true;
     }
   }
 
+  const stored = findReceiptInStore(trimmed);
+  if (stored && !preloadedBackLink) {
+    hintedArcNetwork = stored.arcNetwork;
+    hintedMorseNetwork = stored.morseNetwork;
+  }
+
   if (resolvedTxHash) {
-    const onChain = await fetchOnChainArcBinding(resolvedTxHash);
+    let onChain = await fetchOnChainArcBinding(
+      resolvedTxHash,
+      hintedArcNetwork
+    );
+    if (!onChain && !stored) {
+      onChain = await fetchOnChainArcBinding(
+        resolvedTxHash,
+        hintedArcNetwork === arcNetwork ? alternateArcNetwork : arcNetwork
+      );
+    }
+
     if (onChain) {
       const { binding, memo, arcTxHash } = onChain;
-      const storedFallback = findReceiptInStore(binding.walrusBlobId);
+      const storedFallback = findReceiptInStore(binding.walrusBlobId) ?? stored;
+      const resolvedMorseNet =
+        storedFallback?.morseNetwork ??
+        (preloadedBackLink ? hintedMorseNetwork : onChain.network);
       const [livePayload, onChainBackLink] = await Promise.all([
-        fetchPayloadFromWalrus(binding.walrusBlobId, morseNetwork),
+        fetchPayloadFromWalrus(binding.walrusBlobId, resolvedMorseNet),
         preloadedBackLink || storedFallback?.morseRevision2BlobId
           ? Promise.resolve(true)
-          : verifyMorseArcBackLink(binding.morseEntryId, arcTxHash, morseNetwork),
+          : verifyMorseArcBackLink(
+              binding.morseEntryId,
+              arcTxHash,
+              resolvedMorseNet
+            ),
       ]);
       const basePayload = livePayload ?? storedFallback?.payload;
 
@@ -140,7 +187,7 @@ export async function verifySealReference(
           arcExplorerUrl: getArcExplorerTxUrl(arcTxHash, onChain.network),
           morseEntryId: binding.morseEntryId,
           walrusBlobId: binding.walrusBlobId,
-          walrusUrl: getWalrusBlobUrl(binding.walrusBlobId, morseNetwork),
+          walrusUrl: getWalrusBlobUrl(binding.walrusBlobId, resolvedMorseNet),
           bidirectionalLock: false,
           onChainSha256: binding.sha256,
           recomputedSha256: "",
@@ -168,7 +215,7 @@ export async function verifySealReference(
         arcExplorerUrl: getArcExplorerTxUrl(arcTxHash, onChain.network),
         morseEntryId: binding.morseEntryId,
         walrusBlobId: binding.walrusBlobId,
-        walrusUrl: getWalrusBlobUrl(binding.walrusBlobId, morseNetwork),
+        walrusUrl: getWalrusBlobUrl(binding.walrusBlobId, resolvedMorseNet),
         morseRevision2BlobId: storedFallback?.morseRevision2BlobId,
         morseRevision2Url: storedFallback?.morseRevision2Url,
         bidirectionalLock: Boolean(
@@ -193,10 +240,12 @@ export async function verifySealReference(
   }
 
   // 2) Check local receipt index (Demo Mode + cached live receipts)
-  const stored = findReceiptInStore(trimmed);
   if (stored) {
     if (stored.arcMode === "live") {
-      const onChain = await fetchOnChainArcBinding(stored.arcTxHash);
+      const onChain = await fetchOnChainArcBinding(
+        stored.arcTxHash,
+        stored.arcNetwork
+      );
       if (onChain) {
         const fetchedPayload =
           (await fetchPayloadFromWalrus(

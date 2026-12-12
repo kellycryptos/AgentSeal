@@ -16,10 +16,15 @@ import {
   formatCalldataMemo,
   sha256Hex,
 } from "./crypto";
+import {
+  ARC_MAINNET_CHAIN_ID,
+  ARC_TESTNET_CHAIN_ID,
+  DEFAULT_NETWORK_CONFIGS,
+  getArcExplorerTxUrlForNetwork,
+} from "./networks";
 import type { ArcTxRequest, ChainNetwork, ExecutionMode } from "./types";
 
-export const ARC_TESTNET_CHAIN_ID = 5042002;
-export const ARC_MAINNET_CHAIN_ID = 5042;
+export { ARC_MAINNET_CHAIN_ID, ARC_TESTNET_CHAIN_ID };
 
 export function getArcNetwork(): ChainNetwork {
   return process.env.ARC_NETWORK?.trim().toLowerCase() === "mainnet"
@@ -27,33 +32,63 @@ export function getArcNetwork(): ChainNetwork {
     : "testnet";
 }
 
+function pickArcEnv(
+  network: ChainNetwork,
+  testnetKey: string,
+  mainnetKey: string,
+  genericKey: string
+): string | undefined {
+  const scoped =
+    network === "mainnet" ? process.env[mainnetKey] : process.env[testnetKey];
+  if (scoped?.trim()) return scoped.trim();
+  if (network === getArcNetwork()) {
+    const generic = process.env[genericKey];
+    if (generic?.trim()) return generic.trim();
+  }
+  return undefined;
+}
+
 export function getArcChainId(network = getArcNetwork()): number {
-  const override = process.env.ARC_CHAIN_ID?.trim();
+  const override = pickArcEnv(
+    network,
+    "ARC_TESTNET_CHAIN_ID",
+    "ARC_MAINNET_CHAIN_ID",
+    "ARC_CHAIN_ID"
+  );
   if (override && /^\d+$/.test(override)) return Number(override);
-  return network === "mainnet" ? ARC_MAINNET_CHAIN_ID : ARC_TESTNET_CHAIN_ID;
+  return DEFAULT_NETWORK_CONFIGS[network].arcChainId;
 }
 
 export function getArcRpcUrl(network = getArcNetwork()): string {
-  const override = process.env.ARC_RPC_URL?.trim();
-  if (override) return override;
-  return network === "mainnet"
-    ? "https://rpc.mainnet.arc.io"
-    : "https://rpc.testnet.arc.io";
+  return (
+    pickArcEnv(
+      network,
+      "ARC_TESTNET_RPC_URL",
+      "ARC_MAINNET_RPC_URL",
+      "ARC_RPC_URL"
+    ) || DEFAULT_NETWORK_CONFIGS[network].arcRpcUrl
+  );
 }
 
 export function getArcExplorerBaseUrl(network = getArcNetwork()): string {
-  const override = process.env.ARC_EXPLORER_URL?.trim().replace(/\/+$/, "");
-  if (override) return override;
-  return network === "mainnet"
-    ? "https://explorer.arc.io"
-    : "https://explorer.testnet.arc.io";
+  const override = pickArcEnv(
+    network,
+    "ARC_TESTNET_EXPLORER_URL",
+    "ARC_MAINNET_EXPLORER_URL",
+    "ARC_EXPLORER_URL"
+  )?.replace(/\/+$/, "");
+  return override || DEFAULT_NETWORK_CONFIGS[network].arcExplorerBaseUrl;
 }
 
 export function getArcExplorerTxUrl(
   txHash: string,
   network = getArcNetwork()
 ): string {
-  return `${getArcExplorerBaseUrl(network)}/tx/${txHash}`;
+  return getArcExplorerTxUrlForNetwork(
+    txHash,
+    network,
+    getArcExplorerBaseUrl(network)
+  );
 }
 
 export function createArcChain(network = getArcNetwork()) {
@@ -63,7 +98,7 @@ export function createArcChain(network = getArcNetwork()) {
 
   return defineChain({
     id: chainId,
-    name: network === "mainnet" ? "Arc" : "Arc Testnet",
+    name: DEFAULT_NETWORK_CONFIGS[network].arcChainName,
     nativeCurrency: {
       name: "USDC",
       symbol: "USDC",
@@ -95,12 +130,27 @@ function normalizePrivateKey(raw: string): `0x${string}` {
   return (trimmed.startsWith("0x") ? trimmed : `0x${trimmed}`) as `0x${string}`;
 }
 
-function getArcRecipientAddress(): string | null {
-  const configured = process.env.ARC_RECIPIENT_ADDRESS?.trim();
+function getArcPrivateKey(network = getArcNetwork()): string | undefined {
+  return pickArcEnv(
+    network,
+    "ARC_TESTNET_PRIVATE_KEY",
+    "ARC_MAINNET_PRIVATE_KEY",
+    "ARC_PRIVATE_KEY"
+  );
+}
+
+function getArcRecipientAddress(
+  network = getArcNetwork()
+): `0x${string}` | null {
+  const scopedRecipient =
+    network === "mainnet"
+      ? process.env.ARC_MAINNET_RECIPIENT_ADDRESS?.trim()
+      : process.env.ARC_TESTNET_RECIPIENT_ADDRESS?.trim();
+  const configured = scopedRecipient || process.env.ARC_RECIPIENT_ADDRESS?.trim();
   if (configured && isAddress(configured)) {
-    return configured;
+    return configured as `0x${string}`;
   }
-  const rawKey = process.env.ARC_PRIVATE_KEY?.trim();
+  const rawKey = getArcPrivateKey(network);
   if (rawKey) {
     try {
       return privateKeyToAccount(normalizePrivateKey(rawKey)).address;
@@ -111,23 +161,35 @@ function getArcRecipientAddress(): string | null {
   return null;
 }
 
-function getArcReceiptUsdcAmount(): string {
-  return process.env.ARC_RECEIPT_USDC?.trim() || "0.0001";
+export function getArcReceiptUsdcAmount(
+  network = getArcNetwork()
+): string {
+  const scoped =
+    network === "mainnet"
+      ? process.env.ARC_MAINNET_RECEIPT_USDC?.trim()
+      : process.env.ARC_TESTNET_RECEIPT_USDC?.trim();
+  return (
+    scoped ||
+    process.env.ARC_RECEIPT_USDC?.trim() ||
+    DEFAULT_NETWORK_CONFIGS[network].receiptUsdc
+  );
 }
 
 /** Builds the EVM transaction request parameters for client-wallet Arc USDC settlement. */
-export function buildClientArcTxRequest(binding: CalldataBinding): ArcTxRequest {
-  const network = getArcNetwork();
+export function buildClientArcTxRequest(
+  binding: CalldataBinding,
+  network = getArcNetwork()
+): ArcTxRequest {
   const chainId = getArcChainId(network);
-  const amountUsdc = getArcReceiptUsdcAmount();
+  const amountUsdc = getArcReceiptUsdcAmount(network);
 
   return {
     chainId,
-    chainName: network === "mainnet" ? "Arc" : "Arc Testnet",
+    chainName: DEFAULT_NETWORK_CONFIGS[network].arcChainName,
     network,
     rpcUrl: getArcRpcUrl(network),
     explorerBaseUrl: getArcExplorerBaseUrl(network),
-    to: getArcRecipientAddress(),
+    to: getArcRecipientAddress(network),
     valueHex: toHex(parseUnits(amountUsdc, 18)),
     amountUsdc,
     data: encodeCalldataHex(binding),
@@ -136,16 +198,20 @@ export function buildClientArcTxRequest(binding: CalldataBinding): ArcTxRequest 
 }
 
 export async function sendArcReceipt(
-  binding: CalldataBinding
+  binding: CalldataBinding,
+  network = getArcNetwork()
 ): Promise<ArcReceiptResult> {
-  const network = getArcNetwork();
   const chainId = getArcChainId(network);
   const calldataMemo = formatCalldataMemo(binding);
   const calldataHex = encodeCalldataHex(binding);
-  const rawKey = process.env.ARC_PRIVATE_KEY?.trim();
+  const rawKey = getArcPrivateKey(network);
 
   if (!rawKey) {
-    const simulatedHash = `0x${sha256Hex(`arc-demo:${calldataMemo}`)}`;
+    const hashSeed =
+      network === "mainnet"
+        ? `arc-demo:mainnet:${calldataMemo}`
+        : `arc-demo:${calldataMemo}`;
+    const simulatedHash = `0x${sha256Hex(hashSeed)}`;
     return {
       mode: "demo",
       network,
@@ -161,12 +227,8 @@ export async function sendArcReceipt(
     const rpcUrl = getArcRpcUrl(network);
     const chain = createArcChain(network);
     const account = privateKeyToAccount(normalizePrivateKey(rawKey));
-    const configuredRecipient = process.env.ARC_RECIPIENT_ADDRESS?.trim();
-    const recipient =
-      configuredRecipient && isAddress(configuredRecipient)
-        ? configuredRecipient
-        : account.address;
-    const usdcAmount = process.env.ARC_RECEIPT_USDC?.trim() || "0.0001";
+    const recipient = getArcRecipientAddress(network) ?? account.address;
+    const usdcAmount = getArcReceiptUsdcAmount(network);
 
     const publicClient = createPublicClient({
       chain,
@@ -199,7 +261,11 @@ export async function sendArcReceipt(
       calldataMemo,
     };
   } catch (err) {
-    const simulatedHash = `0x${sha256Hex(`arc-demo:${calldataMemo}`)}`;
+    const hashSeed =
+      network === "mainnet"
+        ? `arc-demo:mainnet:${calldataMemo}`
+        : `arc-demo:${calldataMemo}`;
+    const simulatedHash = `0x${sha256Hex(hashSeed)}`;
     return {
       mode: "demo",
       network,
@@ -223,11 +289,11 @@ export interface OnChainArcLookup {
 }
 
 export async function fetchOnChainArcBinding(
-  txHash: string
+  txHash: string,
+  network = getArcNetwork()
 ): Promise<OnChainArcLookup | null> {
   if (!isHash(txHash)) return null;
 
-  const network = getArcNetwork();
   try {
     const rpcUrl = getArcRpcUrl(network);
     const chain = createArcChain(network);
@@ -268,13 +334,13 @@ export type ClientArcVerifyResult =
  */
 export async function verifyClientArcReceipt(
   txHash: string,
-  expectedBinding: CalldataBinding
+  expectedBinding: CalldataBinding,
+  network = getArcNetwork()
 ): Promise<ClientArcVerifyResult> {
   if (!isHash(txHash)) {
     return { ok: false, error: "Invalid Arc transaction hash." };
   }
 
-  const network = getArcNetwork();
   const chainId = getArcChainId(network);
   const rpcUrl = getArcRpcUrl(network);
   const chain = createArcChain(network);

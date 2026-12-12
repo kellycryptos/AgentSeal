@@ -12,6 +12,7 @@ const VerifyRequestSchema = z.object({
     .min(6, "Provide an Arc txHash, Morse entryId, or Walrus blobId")
     .max(256, "Reference is too long"),
   tamperedAnswer: z.string().max(32000).optional(),
+  network: z.enum(["testnet", "mainnet"]).optional(),
 });
 
 export async function POST(req: Request) {
@@ -31,7 +32,8 @@ export async function POST(req: Request) {
 
     const result = await verifySealReference(
       parsed.data.query,
-      parsed.data.tamperedAnswer
+      parsed.data.tamperedAnswer,
+      parsed.data.network
     );
     return NextResponse.json(result, { status: 200 });
   } catch (err) {
@@ -48,7 +50,8 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const query = searchParams.get("query") ?? "";
-    const parsed = VerifyRequestSchema.safeParse({ query });
+    const network = searchParams.get("network") ?? undefined;
+    const parsed = VerifyRequestSchema.safeParse({ query, network });
     if (!parsed.success) {
       return NextResponse.json(
         {
@@ -59,7 +62,11 @@ export async function GET(req: Request) {
       );
     }
 
-    const result = await verifySealReference(parsed.data.query);
+    const result = await verifySealReference(
+      parsed.data.query,
+      undefined,
+      parsed.data.network
+    );
     return NextResponse.json(result, { status: 200 });
   } catch (err) {
     console.error(`[verify:${requestId}]`, err);

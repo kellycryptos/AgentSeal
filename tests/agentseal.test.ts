@@ -226,6 +226,112 @@ test("split prepareSealRun + finalizeSealRun roundtrips wallet calldata and veri
   }
 });
 
+test("mainnet network selection updates Arc (5042) and Morse/Walrus URLs without breaking testnet", async () => {
+  const savedEnv = {
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    GROQ_API_KEY: process.env.GROQ_API_KEY,
+    ARC_NETWORK: process.env.ARC_NETWORK,
+    ARC_RPC_URL: process.env.ARC_RPC_URL,
+    ARC_MAINNET_RPC_URL: process.env.ARC_MAINNET_RPC_URL,
+    ARC_PRIVATE_KEY: process.env.ARC_PRIVATE_KEY,
+    MORSE_NETWORK: process.env.MORSE_NETWORK,
+    MORSE_PRIVATE_KEY: process.env.MORSE_PRIVATE_KEY,
+  };
+
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  delete process.env.ARC_PRIVATE_KEY;
+  delete process.env.MORSE_PRIVATE_KEY;
+  process.env.ARC_NETWORK = "testnet";
+  process.env.MORSE_NETWORK = "testnet";
+  process.env.ARC_RPC_URL = "https://custom-testnet-rpc.example";
+  delete process.env.ARC_MAINNET_RPC_URL;
+
+  try {
+    // Testnet RPC override must not bleed into Mainnet
+    assert.equal(getArcRpcUrl("testnet"), "https://custom-testnet-rpc.example");
+    assert.equal(getArcRpcUrl("mainnet"), "https://rpc.mainnet.arc.io");
+
+    const preparedMainnet = await prepareSealRun(
+      "Evaluate the unit economics of USDC-native L1s.",
+      "market-thesis",
+      "mainnet"
+    );
+
+    assert.equal(preparedMainnet.morse.network, "mainnet");
+    assert.ok(
+      preparedMainnet.morse.walrusUrl.startsWith(
+        "https://aggregator.walrus-mainnet.walrus.space/v1/blobs/"
+      )
+    );
+    assert.equal(preparedMainnet.arcTxRequest.network, "mainnet");
+    assert.equal(preparedMainnet.arcTxRequest.chainId, ARC_MAINNET_CHAIN_ID);
+    assert.equal(preparedMainnet.arcTxRequest.rpcUrl, "https://rpc.mainnet.arc.io");
+    assert.equal(
+      preparedMainnet.arcTxRequest.explorerBaseUrl,
+      "https://explorer.arc.io"
+    );
+
+    const mockMainnetTx = `0x${"c".repeat(64)}`;
+    const mainnetReceipt = await finalizeSealRun({
+      llmMode: preparedMainnet.llmMode,
+      payload: preparedMainnet.payload,
+      sha256: preparedMainnet.sha256,
+      morse: preparedMainnet.morse,
+      arcResult: {
+        mode: "demo",
+        network: "mainnet",
+        arcTxHash: mockMainnetTx,
+        arcExplorerUrl: getArcExplorerTxUrl(mockMainnetTx, "mainnet"),
+        arcChainId: ARC_MAINNET_CHAIN_ID,
+        calldataHex: preparedMainnet.arcTxRequest.data,
+        calldataMemo: preparedMainnet.arcTxRequest.memo,
+      },
+      warnings: preparedMainnet.warnings,
+    });
+
+    assert.equal(mainnetReceipt.arcNetwork, "mainnet");
+    assert.equal(mainnetReceipt.morseNetwork, "mainnet");
+    assert.equal(mainnetReceipt.arcChainId, 5042);
+    assert.equal(
+      mainnetReceipt.arcExplorerUrl,
+      `https://explorer.arc.io/tx/${mockMainnetTx}`
+    );
+    assert.ok(
+      mainnetReceipt.morseRevision2Url.startsWith(
+        "https://aggregator.walrus-mainnet.walrus.space/v1/blobs/"
+      )
+    );
+
+    const verifiedMainnet = await verifySealReference(
+      mockMainnetTx,
+      undefined,
+      "mainnet"
+    );
+    assert.equal(verifiedMainnet.verified, true);
+    assert.equal(verifiedMainnet.arcNetwork, "mainnet");
+    assert.equal(
+      verifiedMainnet.arcExplorerUrl,
+      `https://explorer.arc.io/tx/${mockMainnetTx}`
+    );
+
+    // Sample receipts for testnet and mainnet have distinct hashes and matching explorers
+    const testnetSample = getSampleReceipt("testnet", "testnet");
+    const mainnetSample = getSampleReceipt("mainnet", "mainnet");
+    assert.notEqual(testnetSample.arcTxHash, mainnetSample.arcTxHash);
+    assert.ok(
+      testnetSample.arcExplorerUrl.startsWith("https://explorer.testnet.arc.io/tx/")
+    );
+    assert.ok(
+      mainnetSample.arcExplorerUrl.startsWith("https://explorer.arc.io/tx/")
+    );
+  } finally {
+    Object.assign(process.env, savedEnv);
+  }
+});
+
 test("MarkdownContent preserves ordered list start numbers across interrupted paragraphs", () => {
   const sample = [
     "1. **First Risk** — First detail.",

@@ -11,7 +11,12 @@ import {
 } from "./crypto";
 import { getMorseNetwork, getWalrusBlobUrl } from "./morse";
 import { PROMPT_PRESETS } from "./presets";
-import type { MorseArcLinkPayload, SealPayload, SealReceipt } from "./types";
+import type {
+  ChainNetwork,
+  MorseArcLinkPayload,
+  SealPayload,
+  SealReceipt,
+} from "./types";
 
 const STORE_PATH = join(tmpdir(), "agentseal-demo-store-v2.json");
 
@@ -21,9 +26,10 @@ interface StoreData {
   byBlob: Record<string, string>;
 }
 
-function createSampleReceipt(): SealReceipt {
-  const arcNetwork = getArcNetwork();
-  const morseNetwork = getMorseNetwork();
+function createSampleReceipt(
+  arcNetwork: ChainNetwork = getArcNetwork(),
+  morseNetwork: ChainNetwork = getMorseNetwork()
+): SealReceipt {
   const arcChainId = getArcChainId(arcNetwork);
   const preset = PROMPT_PRESETS[0];
   const payload: SealPayload = {
@@ -60,7 +66,11 @@ function createSampleReceipt(): SealReceipt {
   const morseEntryId = `demo_morse_${sha256.slice(20, 40)}`;
   const binding = { sha256, walrusBlobId, morseEntryId };
   const calldataMemo = formatCalldataMemo(binding);
-  const arcTxHash = `0x${sha256Hex(`arc-demo:${calldataMemo}`)}`;
+  const hashSeed =
+    arcNetwork === "mainnet"
+      ? `arc-demo:mainnet:${calldataMemo}`
+      : `arc-demo:${calldataMemo}`;
+  const arcTxHash = `0x${sha256Hex(hashSeed)}`;
   const arcExplorerUrl = getArcExplorerTxUrl(arcTxHash, arcNetwork);
 
   const arcLinkPayload: MorseArcLinkPayload = {
@@ -124,8 +134,12 @@ function loadStore(): StoreData {
       // Ignore temp read failures in restricted sandboxes
     }
 
-    const sample = createSampleReceipt();
-    saveReceiptToStore(sample);
+    const defaultArc = getArcNetwork();
+    const defaultMorse = getMorseNetwork();
+    const alternateArc: ChainNetwork =
+      defaultArc === "mainnet" ? "testnet" : "mainnet";
+    saveReceiptToStore(createSampleReceipt(alternateArc, alternateArc));
+    saveReceiptToStore(createSampleReceipt(defaultArc, defaultMorse));
   }
   return memoryStore;
 }
@@ -168,8 +182,14 @@ export function findReceiptInStore(query: string): SealReceipt | null {
   return null;
 }
 
-export function getSampleReceipt(): SealReceipt {
+export function getSampleReceipt(
+  arcNetwork: ChainNetwork = getArcNetwork(),
+  morseNetwork: ChainNetwork = arcNetwork
+): SealReceipt {
   loadStore();
-  const sample = createSampleReceipt();
-  return memoryStore.byTx[sample.arcTxHash.toLowerCase()] ?? sample;
+  const sample = createSampleReceipt(arcNetwork, morseNetwork);
+  const existing = memoryStore.byTx[sample.arcTxHash.toLowerCase()];
+  if (existing) return existing;
+  saveReceiptToStore(sample);
+  return sample;
 }

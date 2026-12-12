@@ -24,14 +24,17 @@ export async function POST(req: Request) {
       );
     }
 
-    const { prompt, presetId } = parsed.data;
-    const prepared = await prepareSealRun(prompt, presetId);
+    const { prompt, presetId, network } = parsed.data;
+    const prepared = await prepareSealRun(prompt, presetId, network);
 
-    const arcResult = await sendArcReceipt({
-      sha256: prepared.sha256,
-      walrusBlobId: prepared.morse.walrusBlobId,
-      morseEntryId: prepared.morse.morseEntryId,
-    });
+    const arcResult = await sendArcReceipt(
+      {
+        sha256: prepared.sha256,
+        walrusBlobId: prepared.morse.walrusBlobId,
+        morseEntryId: prepared.morse.morseEntryId,
+      },
+      prepared.arcTxRequest.network
+    );
 
     const receipt = await finalizeSealRun({
       llmMode: prepared.llmMode,

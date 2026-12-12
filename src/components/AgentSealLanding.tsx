@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowRight,
   Award,
@@ -12,19 +13,32 @@ import {
   Database,
   ExternalLink,
   Loader2,
+  LogOut,
   ReceiptText,
   ShieldCheck,
   Wallet,
 } from "lucide-react";
+import type { NetworkRuntimeConfig } from "@/lib/networks";
 import type { PromptPreset } from "@/lib/presets";
-import type { SealReceipt, VerifyResult } from "@/lib/types";
-import { getEthereumProvider } from "@/lib/wallet-client";
+import type { ChainNetwork, SealReceipt, VerifyResult } from "@/lib/types";
+import {
+  connectEvmWallet,
+  type Eip1193Provider,
+  type Eip6963ProviderDetail,
+  getEip6963Providers,
+  getEthereumProvider,
+  parseChainIdHex,
+  switchOrAddArcChain,
+  toArcSwitchConfig,
+} from "@/lib/wallet-client";
 import { AgentSealWorkspace, type ExecutionPath } from "./AgentSealWorkspace";
 import { Footer } from "./Footer";
 
 interface AgentSealLandingProps {
   presets: PromptPreset[];
-  initialReceipt: SealReceipt;
+  initialNetwork: ChainNetwork;
+  sampleReceipts: Record<ChainNetwork, SealReceipt>;
+  networkConfigs: Record<ChainNetwork, NetworkRuntimeConfig>;
 }
 
 const GITHUB_URL = "https://github.com/kellycryptos/AgentSeal";
@@ -77,41 +91,79 @@ function truncateMiddle(value: string, head = 8, tail = 6): string {
 
 export function AgentSealLanding({
   presets,
-  initialReceipt,
+  initialNetwork,
+  sampleReceipts,
+  networkConfigs,
 }: AgentSealLandingProps) {
+  const [activeNetwork, setActiveNetwork] =
+    useState<ChainNetwork>(initialNetwork);
   const [executionPath, setExecutionPath] = useState<ExecutionPath>("demo");
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
+  const [walletChainId, setWalletChainId] = useState<number | null>(null);
+  const [activeProvider, setActiveProvider] =
+    useState<Eip1193Provider | null>(null);
+  const [walletChoices, setWalletChoices] = useState<Eip6963ProviderDetail[]>(
+    []
+  );
+  const [showWalletPicker, setShowWalletPicker] = useState(false);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
+  const [isSwitchingChain, setIsSwitchingChain] = useState(false);
 
   const [isCardVerifying, setIsCardVerifying] = useState(false);
   const [cardVerifyResult, setCardVerifyResult] = useState<VerifyResult | null>(
     null
   );
 
-  useEffect(() => {
-    const provider = getEthereumProvider();
-    if (!provider?.on || !provider?.removeListener) return;
+  const activeConfig = networkConfigs[activeNetwork];
+  const activeSampleReceipt = sampleReceipts[activeNetwork];
+  const isWrongNetwork =
+    Boolean(walletAddress) &&
+    walletChainId !== null &&
+    walletChainId !== activeConfig.arcChainId;
 
-    const handleAccountsChanged = (accounts: unknown) => {
-      const list = Array.isArray(accounts) ? accounts : [];
-      const next = typeof list[0] === "string" ? list[0] : null;
-      setWalletAddress(next);
+  // Prime EIP-6963 provider discovery on mount
+  useEffect(() => {
+    getEip6963Providers();
+  }, []);
+
+  // Listen to wallet account & chain changes
+  useEffect(() => {
+    if (!activeProvider?.on) return;
+
+    const handleAccountsChanged = (accountsArg: unknown) => {
+      const accounts = Array.isArray(accountsArg)
+        ? (accountsArg as string[])
+        : [];
+      const next = accounts[0] ?? null;
       if (!next) {
+        setWalletAddress(null);
+        setWalletChainId(null);
+        setActiveProvider(null);
         setExecutionPath("demo");
-        setWalletNotice(
-          "Wallet disconnected — continuing with Server-Side (Demo)."
-        );
+        setWalletNotice("Wallet disconnected — using Server-Side (Demo).");
       } else {
-        setWalletNotice(
-          `Connected ${truncateMiddle(next, 6, 4)} — Run & Seal pays Arc USDC from your wallet.`
-        );
+        setWalletAddress(next);
       }
     };
 
-    provider.on("accountsChanged", handleAccountsChanged);
-    return () => provider.removeListener?.("accountsChanged", handleAccountsChanged);
-  }, []);
+    const handleChainChanged = (chainHexArg: unknown) => {
+      const parsed = parseChainIdHex(chainHexArg);
+      setWalletChainId(parsed);
+      setWalletNotice(null);
+    };
+
+    activeProvider.on("accountsChanged", handleAccountsChanged);
+    activeProvider.on("chainChanged", handleChainChanged);
+
+    return () => {
+      activeProvider.removeListener?.(
+        "accountsChanged",
+        handleAccountsChanged
+      );
+      activeProvider.removeListener?.("chainChanged", handleChainChanged);
+    };
+  }, [activeProvider]);
 
   function scrollToDemo(focusPrompt = false) {
     document.getElementById("demo")?.scrollIntoView({ behavior: "smooth" });
@@ -122,10 +174,53 @@ export function AgentSealLanding({
     }
   }
 
+  async function connectWithProvider(provider: Eip1193Provider) {
+    setShowWalletPicker(false);
+    setWalletNotice(null);
+    setIsConnecting(true);
+
+    try {
+      const { address, chainId } = await connectEvmWallet(provider);
+      setActiveProvider(provider);
+      setWalletAddress(address);
+      setWalletChainId(chainId);
+      setExecutionPath("wallet");
+
+      if (chainId !== activeConfig.arcChainId) {
+        try {
+          const switchedId = await switchOrAddArcChain(
+            provider,
+            toArcSwitchConfig(activeConfig)
+          );
+          setWalletChainId(switchedId);
+        } catch {
+          setWalletNotice(
+            `Connected ${truncateMiddle(address, 6, 4)} — switch wallet to ${activeConfig.arcChainName} (${activeConfig.arcChainId}) to pay.`
+          );
+        }
+      }
+    } catch (err) {
+      setExecutionPath("demo");
+      setWalletNotice(
+        err instanceof Error
+          ? err.message
+          : "Wallet request dismissed — continuing with Server-Side (Demo)."
+      );
+    } finally {
+      setIsConnecting(false);
+    }
+  }
+
   async function handleConnectWallet() {
     setWalletNotice(null);
-    const provider = getEthereumProvider();
+    const eip6963 = getEip6963Providers();
+    if (eip6963.length > 1) {
+      setWalletChoices(eip6963);
+      setShowWalletPicker((prev) => !prev);
+      return;
+    }
 
+    const provider = eip6963[0]?.provider ?? getEthereumProvider();
     if (!provider) {
       setExecutionPath("demo");
       setWalletNotice(
@@ -134,38 +229,52 @@ export function AgentSealLanding({
       return;
     }
 
-    if (walletAddress) {
-      setExecutionPath("wallet");
-      setWalletNotice(
-        `Connected ${truncateMiddle(walletAddress, 6, 4)} — Run & Seal pays Arc USDC from your wallet.`
-      );
-      scrollToDemo(false);
-      return;
-    }
+    await connectWithProvider(provider);
+  }
 
-    setIsConnecting(true);
+  function handleDisconnectWallet() {
+    setWalletAddress(null);
+    setWalletChainId(null);
+    setActiveProvider(null);
+    setExecutionPath("demo");
+    setShowWalletPicker(false);
+    setWalletNotice(null);
+  }
+
+  async function handleSwitchWalletNetwork(targetNetwork = activeNetwork) {
+    if (!activeProvider) return;
+    const targetConfig = networkConfigs[targetNetwork];
+    setIsSwitchingChain(true);
+    setWalletNotice(null);
+
     try {
-      const accounts = (await provider.request({
-        method: "eth_requestAccounts",
-      })) as string[] | undefined;
-      const firstAccount = accounts?.[0];
-      if (firstAccount) {
-        setWalletAddress(firstAccount);
-        setExecutionPath("wallet");
-        setWalletNotice(
-          `Connected ${truncateMiddle(firstAccount, 6, 4)} — Run & Seal pays Arc USDC from your wallet.`
-        );
-      } else {
-        setExecutionPath("demo");
-        setWalletNotice("No account selected — using Server-Side (Demo).");
-      }
-    } catch {
-      setExecutionPath("demo");
+      const nextChainId = await switchOrAddArcChain(
+        activeProvider,
+        toArcSwitchConfig(targetConfig)
+      );
+      setWalletChainId(nextChainId);
+    } catch (err) {
       setWalletNotice(
-        "Wallet request dismissed — continuing with Server-Side (Demo)."
+        err instanceof Error
+          ? err.message
+          : `Switch wallet to ${targetConfig.arcChainName} (${targetConfig.arcChainId}).`
       );
     } finally {
-      setIsConnecting(false);
+      setIsSwitchingChain(false);
+    }
+  }
+
+  async function handleSelectNetwork(nextNetwork: ChainNetwork) {
+    if (nextNetwork === activeNetwork) return;
+    setActiveNetwork(nextNetwork);
+    setCardVerifyResult(null);
+    setWalletNotice(null);
+
+    if (walletAddress && activeProvider) {
+      const targetConfig = networkConfigs[nextNetwork];
+      if (walletChainId !== targetConfig.arcChainId) {
+        await handleSwitchWalletNetwork(nextNetwork);
+      }
     }
   }
 
@@ -176,7 +285,10 @@ export function AgentSealLanding({
       const res = await fetch("/api/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: initialReceipt.arcTxHash }),
+        body: JSON.stringify({
+          query: activeSampleReceipt.arcTxHash,
+          network: activeNetwork,
+        }),
       });
       if (res.ok) {
         const data = (await res.json()) as VerifyResult;
@@ -190,19 +302,19 @@ export function AgentSealLanding({
   }
 
   const samplePromptLine =
-    initialReceipt.payload.prompt.length > 36
-      ? `${initialReceipt.payload.prompt.slice(0, 36)}...`
-      : initialReceipt.payload.prompt;
+    activeSampleReceipt.payload.prompt.length > 36
+      ? `${activeSampleReceipt.payload.prompt.slice(0, 36)}...`
+      : activeSampleReceipt.payload.prompt;
 
   return (
     <div className="flex min-h-screen flex-col bg-[#07080d] text-[#f4f4f6]">
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#07080d]/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-2.5 px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
             <a
               href="#"
-              className="inline-flex items-center gap-2.5 text-sm font-semibold tracking-tight text-white transition hover:opacity-90"
+              className="inline-flex shrink-0 items-center gap-2.5 text-sm font-semibold tracking-tight text-white transition hover:opacity-90"
             >
               <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/30 bg-gradient-to-b from-blue-500/25 to-indigo-500/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]">
                 <ShieldCheck className="h-4 w-4 text-blue-400" />
@@ -211,17 +323,62 @@ export function AgentSealLanding({
                 AgentSeal
               </span>
             </a>
-            <span className="hidden rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] text-zinc-400 sm:inline-flex">
-              Arc {initialReceipt.arcNetwork === "mainnet" ? "Mainnet" : "Testnet"}
+
+            {/* Always-visible Active Network Badge */}
+            <span
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] ${
+                activeNetwork === "mainnet"
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                  : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  activeNetwork === "mainnet"
+                    ? "bg-emerald-400"
+                    : "bg-amber-400"
+                }`}
+              />
+              <span>{activeConfig.label}</span>
+              <span className="hidden text-zinc-400 md:inline">
+                · {activeConfig.arcChainId}
+              </span>
             </span>
           </div>
 
-          <nav className="flex items-center gap-2.5 sm:gap-3">
+          <nav className="relative flex items-center gap-2 sm:gap-2.5">
+            {/* Testnet / Mainnet Selector */}
+            <div
+              role="group"
+              aria-label="Network selector"
+              className="hidden items-center rounded-lg border border-white/10 bg-[#0d1018] p-0.5 sm:inline-flex"
+            >
+              {(["testnet", "mainnet"] as const).map((net) => {
+                const selected = activeNetwork === net;
+                return (
+                  <button
+                    key={net}
+                    type="button"
+                    onClick={() => void handleSelectNetwork(net)}
+                    className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-medium transition ${
+                      selected
+                        ? net === "mainnet"
+                          ? "bg-emerald-500/20 text-emerald-200"
+                          : "bg-white/12 text-white"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {net === "mainnet" ? "Mainnet" : "Testnet"}
+                  </button>
+                );
+              })}
+            </div>
+
             <a
               href={DOCS_URL}
               target="_blank"
               rel="noreferrer"
-              className="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-400 transition hover:text-zinc-100 sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-400 transition hover:text-zinc-100 md:inline-flex"
             >
               <BookOpen className="h-3.5 w-3.5" />
               Docs
@@ -230,26 +387,88 @@ export function AgentSealLanding({
               href={GITHUB_URL}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-white/25 hover:text-white"
+              className="hidden items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-white/25 hover:text-white sm:inline-flex"
             >
               <GitHubMark className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">GitHub</span>
+              <span className="hidden lg:inline">GitHub</span>
             </a>
-            <button
-              type="button"
-              onClick={() => void handleConnectWallet()}
-              disabled={isConnecting}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#3b82f6] to-[#2563eb] px-3.5 py-1.5 text-xs font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_16px_-4px_rgba(37,99,235,0.65)] transition hover:from-[#60a5fa] hover:to-[#3b82f6] disabled:opacity-60"
-            >
-              <Wallet className="h-3.5 w-3.5" />
-              <span>
-                {walletAddress && executionPath === "wallet"
-                  ? truncateMiddle(walletAddress, 5, 4)
-                  : isConnecting
-                    ? "Connecting..."
-                    : "Connect Wallet"}
-              </span>
-            </button>
+
+            {walletAddress ? (
+              <div className="flex items-center gap-1.5">
+                {isWrongNetwork && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSwitchWalletNetwork()}
+                    disabled={isSwitchingChain}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 font-mono text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-60"
+                  >
+                    <AlertTriangle className="h-3 w-3" />
+                    <span className="hidden sm:inline">
+                      {isSwitchingChain
+                        ? "Switching..."
+                        : `Switch to ${activeConfig.label}`}
+                    </span>
+                    <span className="sm:hidden">Switch</span>
+                  </button>
+                )}
+
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1.5 font-mono text-xs text-zinc-100">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isWrongNetwork ? "bg-amber-400" : "bg-emerald-400"
+                    }`}
+                  />
+                  {truncateMiddle(walletAddress, 5, 4)}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={handleDisconnectWallet}
+                  title="Disconnect wallet"
+                  aria-label="Disconnect wallet"
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-red-400/40 hover:bg-red-500/10 hover:text-red-200"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Disconnect</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleConnectWallet()}
+                disabled={isConnecting}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#3b82f6] to-[#2563eb] px-3.5 py-1.5 text-xs font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_16px_-4px_rgba(37,99,235,0.65)] transition hover:from-[#60a5fa] hover:to-[#3b82f6] disabled:opacity-60"
+              >
+                <Wallet className="h-3.5 w-3.5" />
+                <span>{isConnecting ? "Connecting..." : "Connect Wallet"}</span>
+              </button>
+            )}
+
+            {/* Multi-wallet EIP-6963 Picker */}
+            {showWalletPicker && walletChoices.length > 1 && !walletAddress && (
+              <div className="absolute right-0 top-12 z-40 w-56 rounded-xl border border-white/15 bg-[#0f121a] p-1.5 shadow-2xl">
+                {walletChoices.map((choice) => (
+                  <button
+                    key={choice.info.uuid}
+                    type="button"
+                    onClick={() => void connectWithProvider(choice.provider)}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+                  >
+                    {choice.info.icon ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={choice.info.icon}
+                        alt=""
+                        className="h-4 w-4 rounded-sm"
+                      />
+                    ) : (
+                      <Wallet className="h-4 w-4 text-blue-400" />
+                    )}
+                    <span className="truncate">{choice.info.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </nav>
         </div>
       </header>
@@ -335,8 +554,8 @@ export function AgentSealLanding({
                   AI Agent Output
                 </span>
                 <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-zinc-400">
-                  {initialReceipt.payload.metadata.provider} /{" "}
-                  {initialReceipt.payload.metadata.model}
+                  {activeSampleReceipt.payload.metadata.provider} /{" "}
+                  {activeSampleReceipt.payload.metadata.model}
                 </span>
               </div>
 
@@ -352,14 +571,14 @@ export function AgentSealLanding({
                 <div className="pl-3">
                   <span className="text-blue-300">&quot;version&quot;</span>:{" "}
                   <span className="text-emerald-300">
-                    &quot;{initialReceipt.payload.version}&quot;
+                    &quot;{activeSampleReceipt.payload.version}&quot;
                   </span>
                   ,
                 </div>
                 <div className="pl-3">
                   <span className="text-blue-300">&quot;sha256&quot;</span>:{" "}
                   <span className="text-indigo-300">
-                    &quot;{truncateMiddle(initialReceipt.sha256, 8, 6)}&quot;
+                    &quot;{truncateMiddle(activeSampleReceipt.sha256, 8, 6)}&quot;
                   </span>
                 </div>
                 <div>{"}"}</div>
@@ -368,7 +587,7 @@ export function AgentSealLanding({
               <div className="mt-3 flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
                   <CheckCircle2 className="h-3 w-3" />
-                  VERIFIED RUN #{initialReceipt.arcChainId}
+                  VERIFIED RUN #{activeSampleReceipt.arcChainId}
                 </span>
                 <span className="font-mono text-[10px] text-zinc-500">
                   canonicalJson
@@ -418,7 +637,7 @@ export function AgentSealLanding({
                     Tamper-Proof Receipt
                   </div>
                   <div className="font-mono text-[10px] text-zinc-400">
-                    Arc On-Chain Receipt
+                    {activeConfig.arcChainName} On-Chain Receipt
                   </div>
                 </div>
                 <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/25 bg-blue-500/15">
@@ -430,24 +649,24 @@ export function AgentSealLanding({
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-zinc-500">Arc Tx</span>
                   <a
-                    href={initialReceipt.arcExplorerUrl}
+                    href={activeSampleReceipt.arcExplorerUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-zinc-200 hover:text-blue-300 hover:underline"
                   >
-                    {truncateMiddle(initialReceipt.arcTxHash, 8, 6)}
+                    {truncateMiddle(activeSampleReceipt.arcTxHash, 8, 6)}
                     <ExternalLink className="h-2.5 w-2.5 text-zinc-500" />
                   </a>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-zinc-500">Walrus ID</span>
                   <a
-                    href={initialReceipt.walrusUrl}
+                    href={activeSampleReceipt.walrusUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-zinc-200 hover:text-blue-300 hover:underline"
                   >
-                    {truncateMiddle(initialReceipt.walrusBlobId, 10, 6)}
+                    {truncateMiddle(activeSampleReceipt.walrusBlobId, 10, 6)}
                     <ExternalLink className="h-2.5 w-2.5 text-zinc-500" />
                   </a>
                 </div>
@@ -546,21 +765,34 @@ export function AgentSealLanding({
               Live Demo
             </h2>
             <span className="font-mono text-[11px] text-zinc-500">
-              Walrus ⇄ Arc
+              Walrus ⇄ {activeConfig.arcChainName}
             </span>
           </div>
 
           <AgentSealWorkspace
             presets={presets}
-            initialReceipt={initialReceipt}
+            initialReceipt={activeSampleReceipt}
+            sampleReceipts={sampleReceipts}
+            networkConfigs={networkConfigs}
             embedded
+            network={activeNetwork}
+            onNetworkChange={(next) => void handleSelectNetwork(next)}
             executionPath={executionPath}
+            onExecutionPathChange={setExecutionPath}
             walletAddress={walletAddress}
+            walletChainId={walletChainId}
+            activeProvider={activeProvider}
+            isConnectingWallet={isConnecting}
+            isSwitchingNetwork={isSwitchingChain}
+            onConnectWallet={() => void handleConnectWallet()}
+            onDisconnectWallet={handleDisconnectWallet}
+            onSwitchWalletNetwork={() => void handleSwitchWalletNetwork()}
+            onWalletChainSynced={setWalletChainId}
           />
         </section>
       </main>
 
-      <Footer arcNetwork={initialReceipt.arcNetwork} showDemoLink />
+      <Footer arcNetwork={activeNetwork} showDemoLink />
     </div>
   );
 }

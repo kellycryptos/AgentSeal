@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeftRight,
   Check,
   CheckCircle2,
@@ -19,16 +20,24 @@ import {
   ShieldCheck,
   Sparkles,
   Terminal,
+  Wallet,
   Zap,
 } from "lucide-react";
+import {
+  DEFAULT_NETWORK_CONFIGS,
+  getArcExplorerTxUrlForNetwork,
+  type NetworkRuntimeConfig,
+} from "@/lib/networks";
 import type { PromptPreset } from "@/lib/presets";
 import type {
+  ChainNetwork,
   ExecutionMode,
   PreparedSealResponse,
   SealReceipt,
   VerifyResult,
 } from "@/lib/types";
 import {
+  type Eip1193Provider,
   getEthereumProvider,
   sendArcSealTransaction,
 } from "@/lib/wallet-client";
@@ -40,9 +49,22 @@ export type ExecutionPath = "demo" | "wallet";
 interface AgentSealWorkspaceProps {
   presets: PromptPreset[];
   initialReceipt: SealReceipt;
+  sampleReceipts?: Record<ChainNetwork, SealReceipt>;
+  networkConfigs?: Record<ChainNetwork, NetworkRuntimeConfig>;
   embedded?: boolean;
+  network?: ChainNetwork;
+  onNetworkChange?: (network: ChainNetwork) => void;
   executionPath?: ExecutionPath;
+  onExecutionPathChange?: (path: ExecutionPath) => void;
   walletAddress?: string | null;
+  walletChainId?: number | null;
+  activeProvider?: Eip1193Provider | null;
+  isConnectingWallet?: boolean;
+  isSwitchingNetwork?: boolean;
+  onConnectWallet?: () => void;
+  onDisconnectWallet?: () => void;
+  onSwitchWalletNetwork?: () => void;
+  onWalletChainSynced?: (chainId: number) => void;
 }
 
 const PIPELINE_STEPS = [
@@ -112,15 +134,56 @@ function LayerPill({ label, mode }: { label: string; mode: ExecutionMode }) {
 export function AgentSealWorkspace({
   presets,
   initialReceipt,
+  sampleReceipts,
+  networkConfigs = DEFAULT_NETWORK_CONFIGS,
   embedded = false,
-  executionPath = "demo",
+  network: controlledNetwork,
+  onNetworkChange,
+  executionPath: controlledExecutionPath,
+  onExecutionPathChange,
   walletAddress = null,
+  walletChainId = null,
+  activeProvider = null,
+  isConnectingWallet = false,
+  isSwitchingNetwork = false,
+  onConnectWallet,
+  onDisconnectWallet,
+  onSwitchWalletNetwork,
+  onWalletChainSynced,
 }: AgentSealWorkspaceProps) {
+  const [internalNetwork, setInternalNetwork] = useState<ChainNetwork>(
+    initialReceipt.arcNetwork
+  );
+  const [internalExecutionPath, setInternalExecutionPath] =
+    useState<ExecutionPath>("demo");
+
+  const activeNetwork = controlledNetwork ?? internalNetwork;
+  const executionPath = controlledExecutionPath ?? internalExecutionPath;
+
+  const setActiveNetwork = (next: ChainNetwork) => {
+    if (onNetworkChange) onNetworkChange(next);
+    else setInternalNetwork(next);
+  };
+
+  const setExecutionPath = (next: ExecutionPath) => {
+    if (onExecutionPathChange) onExecutionPathChange(next);
+    else setInternalExecutionPath(next);
+  };
+
+  const activeNetworkConfig = networkConfigs[activeNetwork];
+  const isWalletConnected = Boolean(walletAddress);
+  const isWalletModeActive = executionPath === "wallet" && isWalletConnected;
+  const isWrongNetwork =
+    isWalletConnected &&
+    walletChainId !== null &&
+    walletChainId !== activeNetworkConfig.arcChainId;
+
   const [prompt, setPrompt] = useState(presets[0]?.prompt ?? "");
   const [activePresetId, setActivePresetId] = useState<string | undefined>(
     presets[0]?.id
   );
   const [receipt, setReceipt] = useState<SealReceipt>(initialReceipt);
+  const [hasCustomSeal, setHasCustomSeal] = useState(false);
   const [history, setHistory] = useState<SealReceipt[]>([initialReceipt]);
   const [verifyQuery, setVerifyQuery] = useState(initialReceipt.arcTxHash);
   const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
@@ -137,12 +200,28 @@ export function AgentSealWorkspace({
     setOrigin(window.location.origin);
   }, []);
 
+  // Keep untouched sample receipt synced with active network
+  useEffect(() => {
+    if (hasCustomSeal || !sampleReceipts) return;
+    const nextSample = sampleReceipts[activeNetwork];
+    if (!nextSample || nextSample.arcTxHash === receipt.arcTxHash) return;
+    setReceipt(nextSample);
+    setVerifyQuery(nextSample.arcTxHash);
+    setVerifyResult(null);
+    setTamperDraft(null);
+    setHistory((prev) =>
+      prev.length <= 1
+        ? [nextSample]
+        : [nextSample, ...prev.filter((item) => item.arcTxHash !== nextSample.arcTxHash)]
+    );
+  }, [activeNetwork, hasCustomSeal, sampleReceipts, receipt.arcTxHash]);
+
   useEffect(() => {
     if (!isSealing) {
       setActiveSealStep(-1);
       return;
     }
-    if (executionPath === "wallet" && walletAddress) {
+    if (isWalletModeActive) {
       return;
     }
     setActiveSealStep(0);
@@ -152,16 +231,17 @@ export function AgentSealWorkspace({
       setTimeout(() => setActiveSealStep(3), 4500),
     ];
     return () => timers.forEach(clearTimeout);
-  }, [isSealing, executionPath, walletAddress]);
+  }, [isSealing, isWalletModeActive]);
 
   function applySealedReceipt(nextReceipt: SealReceipt) {
+    setHasCustomSeal(true);
     setReceipt(nextReceipt);
     setVerifyQuery(nextReceipt.arcTxHash);
     setHistory((prev) =>
-      [nextReceipt, ...prev.filter((item) => item.arcTxHash !== nextReceipt.arcTxHash)].slice(
-        0,
-        5
-      )
+      [
+        nextReceipt,
+        ...prev.filter((item) => item.arcTxHash !== nextReceipt.arcTxHash),
+      ].slice(0, 5)
     );
   }
 
@@ -170,10 +250,10 @@ export function AgentSealWorkspace({
     fromAddress: string,
     presetId?: string
   ) {
-    const provider = getEthereumProvider();
+    const provider = activeProvider ?? getEthereumProvider();
     if (!provider) {
       setErrorMessage(
-        "Browser wallet unavailable. Reconnect wallet or switch to Server-Side (Demo)."
+        "Browser wallet unavailable. Reconnect wallet or switch to Use Server-Side (Demo)."
       );
       return;
     }
@@ -182,7 +262,11 @@ export function AgentSealWorkspace({
     const prepRes = await fetch("/api/seal/prepare", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt: targetPrompt, presetId }),
+      body: JSON.stringify({
+        prompt: targetPrompt,
+        presetId,
+        network: activeNetwork,
+      }),
     });
     const prepData = await prepRes.json();
     if (!prepRes.ok) {
@@ -198,12 +282,14 @@ export function AgentSealWorkspace({
       fromAddress,
       prepared.arcTxRequest
     );
+    onWalletChainSynced?.(prepared.arcTxRequest.chainId);
 
     setActiveSealStep(3);
     const finRes = await fetch("/api/seal/finalize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        network: prepared.arcTxRequest.network,
         llmMode: prepared.llmMode,
         payload: prepared.payload,
         morse: prepared.morse,
@@ -228,7 +314,7 @@ export function AgentSealWorkspace({
     setTamperDraft(null);
 
     try {
-      if (executionPath === "wallet" && walletAddress) {
+      if (isWalletModeActive && walletAddress) {
         await executeWalletSeal(targetPrompt, walletAddress, presetId);
         return;
       }
@@ -236,7 +322,11 @@ export function AgentSealWorkspace({
       const res = await fetch("/api/seal", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: targetPrompt, presetId }),
+        body: JSON.stringify({
+          prompt: targetPrompt,
+          presetId,
+          network: activeNetwork,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -265,8 +355,8 @@ export function AgentSealWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           tamperedAnswer !== undefined
-            ? { query: trimmed, tamperedAnswer }
-            : { query: trimmed }
+            ? { query: trimmed, tamperedAnswer, network: activeNetwork }
+            : { query: trimmed, network: activeNetwork }
         ),
       });
       const data = await res.json();
@@ -303,6 +393,7 @@ export function AgentSealWorkspace({
   }
 
   function handleSelectHistory(item: SealReceipt) {
+    setHasCustomSeal(true);
     setReceipt(item);
     setPrompt(item.payload.prompt);
     setActivePresetId(item.payload.metadata.presetId);
@@ -313,9 +404,14 @@ export function AgentSealWorkspace({
 
   const isTampered = verifyResult !== null && !verifyResult.verified;
   const isVerified = verifyResult !== null && verifyResult.verified;
+  const receiptExplorerUrl = getArcExplorerTxUrlForNetwork(
+    receipt.arcTxHash,
+    receipt.arcNetwork,
+    networkConfigs[receipt.arcNetwork].arcExplorerBaseUrl
+  );
 
-  const curlSealSnippet = `curl -s -X POST ${origin}/api/seal -H "Content-Type: application/json" -d '{"prompt":"Summarize Arc USDC finality"}'`;
-  const curlVerifySnippet = `curl -s "${origin}/api/verify?query=${receipt.arcTxHash}"`;
+  const curlSealSnippet = `curl -s -X POST ${origin}/api/seal -H "Content-Type: application/json" -d '{"prompt":"Summarize Arc USDC finality","network":"${activeNetwork}"}'`;
+  const curlVerifySnippet = `curl -s "${origin}/api/verify?query=${receipt.arcTxHash}&network=${receipt.arcNetwork}"`;
 
   return (
     <div
@@ -328,7 +424,7 @@ export function AgentSealWorkspace({
       {/* Workspace Header / Toolbar */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {!embedded ? (
+          {!embedded && (
             <>
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-blue-500/30 bg-blue-500/10">
                 <ShieldCheck className="h-4 w-4 text-blue-400" />
@@ -337,17 +433,68 @@ export function AgentSealWorkspace({
                 AgentSeal
               </span>
             </>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 font-mono text-[11px] text-blue-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
-              {executionPath === "wallet" && walletAddress
-                ? `Wallet · ${truncateMiddle(walletAddress, 6, 4)}`
-                : "Server-Side (Demo)"}
-            </span>
           )}
-          <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
-            Arc {receipt.arcNetwork === "mainnet" ? "Mainnet" : "Testnet"} ·{" "}
-            {receipt.arcChainId}
+
+          {/* Network Selector (Testnet / Mainnet) */}
+          <div
+            role="group"
+            aria-label="Workspace network selector"
+            className="inline-flex items-center rounded-lg border border-white/10 bg-[#090a0d] p-0.5"
+          >
+            {(["testnet", "mainnet"] as const).map((net) => {
+              const selected = activeNetwork === net;
+              return (
+                <button
+                  key={net}
+                  type="button"
+                  onClick={() => setActiveNetwork(net)}
+                  className={`rounded-md px-2.5 py-0.5 font-mono text-[11px] font-medium transition ${
+                    selected
+                      ? net === "mainnet"
+                        ? "bg-emerald-500/20 text-emerald-200"
+                        : "bg-white/12 text-white"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {net === "mainnet" ? "Mainnet" : "Testnet"}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active Network Badge */}
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[11px] ${
+              activeNetwork === "mainnet"
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                activeNetwork === "mainnet" ? "bg-emerald-400" : "bg-amber-400"
+              }`}
+            />
+            {activeNetworkConfig.arcChainName} ·{" "}
+            {activeNetworkConfig.arcChainId}
+          </span>
+
+          {/* Active Payment Mode Badge */}
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
+              isWalletModeActive
+                ? "border-blue-500/35 bg-blue-500/12 text-blue-200"
+                : "border-white/10 bg-white/[0.03] text-zinc-300"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                isWalletModeActive ? "bg-blue-400" : "bg-zinc-400"
+              }`}
+            />
+            {isWalletModeActive && walletAddress
+              ? `Wallet · ${truncateMiddle(walletAddress, 6, 4)}`
+              : "Use Server-Side (Demo)"}
           </span>
         </div>
 
@@ -369,6 +516,37 @@ export function AgentSealWorkspace({
           </button>
         </div>
       </div>
+
+      {/* Wrong Wallet Network Prompt */}
+      {isWrongNetwork && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>
+              Wallet connected to chain{" "}
+              <span className="font-mono font-semibold">{walletChainId}</span>.
+              Switch to{" "}
+              <span className="font-semibold">
+                {activeNetworkConfig.arcChainName} (
+                {activeNetworkConfig.arcChainId})
+              </span>{" "}
+              for wallet payments.
+            </span>
+          </div>
+          {onSwitchWalletNetwork && (
+            <button
+              type="button"
+              onClick={onSwitchWalletNetwork}
+              disabled={isSwitchingNetwork}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/20 px-3 py-1 font-mono text-[11px] font-medium text-amber-100 transition hover:bg-amber-500/30 disabled:opacity-60"
+            >
+              {isSwitchingNetwork
+                ? "Switching..."
+                : `Switch to ${activeNetworkConfig.label}`}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Collapsible DX / AX Endpoint Strip */}
       {showApiDrawer && (
@@ -414,7 +592,7 @@ export function AgentSealWorkspace({
             {isSealing ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-amber-300">
                 <Loader2 className="h-3 w-3 animate-spin" />
-                {executionPath === "wallet" && activeSealStep === 2
+                {isWalletModeActive && activeSealStep === 2
                   ? "Confirm in Wallet"
                   : "Sealing 2-Way Lock"}
               </span>
@@ -455,7 +633,7 @@ export function AgentSealWorkspace({
                 Walrus / Morse
               </span>
               <span className="font-mono text-[10px] text-zinc-400">
-                v1 + Rev #2
+                {receipt.morseNetwork} · v1 + Rev #2
               </span>
             </div>
             <div className="mt-1.5 truncate font-mono text-[11px] text-zinc-300">
@@ -540,7 +718,8 @@ export function AgentSealWorkspace({
               {truncateMiddle(receipt.arcTxHash, 10, 8)}
             </div>
             <div className="mt-0.5 truncate font-mono text-[10px] text-zinc-500">
-              Chain {receipt.arcChainId}
+              {receipt.arcNetwork === "mainnet" ? "Mainnet" : "Testnet"} · Chain{" "}
+              {receipt.arcChainId}
             </div>
           </div>
         </div>
@@ -596,28 +775,80 @@ export function AgentSealWorkspace({
               className="w-full resize-none rounded-lg border border-white/10 bg-[#090a0d] p-3 text-sm leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:border-white/25 focus:outline-none"
             />
 
-            <div className="mt-3 flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] text-zinc-500">
-                ⌘/Ctrl + Enter
-              </span>
-              <button
-                type="button"
-                onClick={() => void executeSeal(prompt, activePresetId)}
-                disabled={isSealing || prompt.trim().length < 3}
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-400 disabled:cursor-not-allowed disabled:opacity-50"
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3">
+              {/* Payment Path Selector */}
+              <div
+                role="group"
+                aria-label="Payment mode selector"
+                className="inline-flex flex-wrap items-center rounded-lg border border-white/10 bg-[#090a0d] p-0.5"
               >
-                {isSealing ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Sealing...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Run &amp; Seal
-                  </>
+                <button
+                  type="button"
+                  onClick={() => setExecutionPath("demo")}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                    !isWalletModeActive
+                      ? "bg-white/12 text-white"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  Use Server-Side (Demo)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isWalletConnected) {
+                      setExecutionPath("wallet");
+                    } else {
+                      onConnectWallet?.();
+                    }
+                  }}
+                  disabled={isConnectingWallet}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                    isWalletModeActive
+                      ? "bg-blue-500/25 text-blue-200"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <Wallet className="h-3 w-3" />
+                  {isWalletConnected
+                    ? `Wallet (${activeNetworkConfig.receiptUsdc} USDC)`
+                    : isConnectingWallet
+                      ? "Connecting..."
+                      : "Connect Wallet to Pay"}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                {isWalletConnected && onDisconnectWallet && (
+                  <button
+                    type="button"
+                    onClick={onDisconnectWallet}
+                    className="font-mono text-[10px] text-zinc-500 transition hover:text-zinc-300"
+                  >
+                    Disconnect
+                  </button>
                 )}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => void executeSeal(prompt, activePresetId)}
+                  disabled={isSealing || prompt.trim().length < 3}
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isSealing ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Sealing...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {isWalletModeActive
+                        ? `Pay ${activeNetworkConfig.receiptUsdc} USDC & Seal`
+                        : "Run & Seal"}
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -628,7 +859,7 @@ export function AgentSealWorkspace({
                 Verify Seal
               </span>
               <span className="font-mono text-[11px] text-zinc-400">
-                Arc {receipt.arcChainId} ⇄ Walrus
+                {activeNetworkConfig.arcChainName} ({activeNetworkConfig.arcChainId}) ⇄ Walrus
               </span>
             </div>
 
@@ -831,6 +1062,15 @@ export function AgentSealWorkspace({
                       <span className="min-w-0 flex-1 truncate font-medium">
                         {item.payload.prompt}
                       </span>
+                      <span
+                        className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] ${
+                          item.arcNetwork === "mainnet"
+                            ? "bg-emerald-500/15 text-emerald-300"
+                            : "bg-white/[0.06] text-zinc-400"
+                        }`}
+                      >
+                        {item.arcNetwork === "mainnet" ? "Mainnet" : "Testnet"}
+                      </span>
                       <span className="shrink-0 font-mono text-[10px] text-zinc-400">
                         {truncateMiddle(item.arcTxHash, 6, 4)}
                       </span>
@@ -942,10 +1182,20 @@ export function AgentSealWorkspace({
           {/* Receipt Box */}
           <div className="min-w-0 rounded-xl border border-white/10 bg-[#101217] p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Link2 className="h-3.5 w-3.5 text-emerald-400" />
                 <span className="text-xs font-medium uppercase tracking-wider text-zinc-200">
                   Receipt Box
+                </span>
+                <span
+                  className={`rounded-full border px-2 py-0.5 font-mono text-[10px] ${
+                    receipt.arcNetwork === "mainnet"
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                      : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                  }`}
+                >
+                  Arc {receipt.arcNetwork === "mainnet" ? "Mainnet" : "Testnet"} ·{" "}
+                  {receipt.arcChainId}
                 </span>
               </div>
 
@@ -969,7 +1219,7 @@ export function AgentSealWorkspace({
                 <span className="shrink-0 text-zinc-400">Arc Tx</span>
                 <div className="flex min-w-0 items-center gap-1.5">
                   <a
-                    href={receipt.arcExplorerUrl}
+                    href={receiptExplorerUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex min-w-0 items-center gap-1 truncate font-mono text-zinc-200 hover:underline"
@@ -1064,7 +1314,7 @@ export function AgentSealWorkspace({
           </div>
         </section>
       </div>
-      {!embedded && <Footer arcNetwork={receipt.arcNetwork} contained />}
+      {!embedded && <Footer arcNetwork={activeNetwork} contained />}
     </div>
   );
 }

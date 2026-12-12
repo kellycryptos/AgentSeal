@@ -19,8 +19,8 @@ export async function POST(req: Request) {
       );
     }
 
-    const { prompt, presetId } = parsed.data;
-    const prepared = await prepareSealRun(prompt, presetId);
+    const { prompt, presetId, network } = parsed.data;
+    const prepared = await prepareSealRun(prompt, presetId, network);
     return NextResponse.json(prepared, { status: 200 });
   } catch (err) {
     console.error(`[api/seal/prepare] requestId=${requestId}`, err);

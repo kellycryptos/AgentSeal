@@ -6,6 +6,10 @@ import type {
   RpcPublicationReader as RpcPublicationReaderClass,
 } from "@arcadiasystems/morse-sdk";
 import { canonicalJson, sha256Hex } from "./crypto";
+import {
+  DEFAULT_NETWORK_CONFIGS,
+  getWalrusBlobUrlForNetwork,
+} from "./networks";
 import type {
   ChainNetwork,
   ExecutionMode,
@@ -21,17 +25,76 @@ export function getMorseNetwork(): ChainNetwork {
     : "testnet";
 }
 
+function pickMorseEnv(
+  network: ChainNetwork,
+  testnetKey: string,
+  mainnetKey: string,
+  genericKey: string
+): string | undefined {
+  const scoped =
+    network === "mainnet" ? process.env[mainnetKey] : process.env[testnetKey];
+  if (scoped?.trim()) return scoped.trim();
+  if (network === getMorseNetwork()) {
+    const generic = process.env[genericKey];
+    if (generic?.trim()) return generic.trim();
+  }
+  return undefined;
+}
+
+function getMorsePrivateKey(network = getMorseNetwork()): string | undefined {
+  return pickMorseEnv(
+    network,
+    "MORSE_TESTNET_PRIVATE_KEY",
+    "MORSE_MAINNET_PRIVATE_KEY",
+    "MORSE_PRIVATE_KEY"
+  );
+}
+
+function getMorsePublicationId(
+  network = getMorseNetwork()
+): string | undefined {
+  return pickMorseEnv(
+    network,
+    "MORSE_TESTNET_PUBLICATION_ID",
+    "MORSE_MAINNET_PUBLICATION_ID",
+    "MORSE_PUBLICATION_ID"
+  );
+}
+
+function getMorsePublisherCapId(
+  network = getMorseNetwork()
+): string | undefined {
+  return pickMorseEnv(
+    network,
+    "MORSE_TESTNET_PUBLISHER_CAP_ID",
+    "MORSE_MAINNET_PUBLISHER_CAP_ID",
+    "MORSE_PUBLISHER_CAP_ID"
+  );
+}
+
 export function getWalrusAggregatorUrl(network = getMorseNetwork()): string {
-  const override = process.env.WALRUS_AGGREGATOR_URL?.trim().replace(/\/+$/, "");
-  if (override) return override;
-  return network === "mainnet"
-    ? "https://aggregator.walrus-mainnet.walrus.space"
-    : "https://aggregator.walrus-testnet.walrus.space";
+  const override = pickMorseEnv(
+    network,
+    "WALRUS_TESTNET_AGGREGATOR_URL",
+    "WALRUS_MAINNET_AGGREGATOR_URL",
+    "WALRUS_AGGREGATOR_URL"
+  )?.replace(/\/+$/, "");
+  return override || DEFAULT_NETWORK_CONFIGS[network].walrusAggregatorUrl;
 }
 
 export function getWalrusUploadRelayUrl(network = getMorseNetwork()): string {
-  const override = process.env.WALRUS_UPLOAD_RELAY_URL?.trim().replace(/\/+$/, "");
-  if (override) return override;
+  const override = pickMorseEnv(
+    network,
+    "WALRUS_TESTNET_UPLOAD_RELAY_URL",
+    "WALRUS_MAINNET_UPLOAD_RELAY_URL",
+    "WALRUS_UPLOAD_RELAY_URL"
+  )?.replace(/\/+$/, "");
+  if (override) {
+    if (override.toLowerCase() === "none" || override.toLowerCase() === "off") {
+      return "";
+    }
+    return override;
+  }
   return network === "mainnet"
     ? "https://upload-relay.mainnet.walrus.space"
     : "https://upload-relay.testnet.walrus.space";
@@ -77,7 +140,11 @@ export function getWalrusBlobUrl(
   walrusBlobId: string,
   network = getMorseNetwork()
 ): string {
-  return `${getWalrusAggregatorUrl(network)}/v1/blobs/${encodeURIComponent(walrusBlobId)}`;
+  return getWalrusBlobUrlForNetwork(
+    walrusBlobId,
+    network,
+    getWalrusAggregatorUrl(network)
+  );
 }
 
 export interface MorseStoreResult {
@@ -108,7 +175,7 @@ interface CachedPublicationContext {
   publisherCapId: PublisherCapId;
 }
 
-let cachedContext: CachedPublicationContext | null = null;
+const cachedContexts = new Map<string, CachedPublicationContext>();
 
 async function resolvePublicationContext(
   adapter: KeypairAdapterClass,
@@ -126,8 +193,8 @@ async function resolvePublicationContext(
     toSuiAddress,
   } = await import("@arcadiasystems/morse-sdk");
 
-  const envPubId = process.env.MORSE_PUBLICATION_ID?.trim();
-  const envCapId = process.env.MORSE_PUBLISHER_CAP_ID?.trim();
+  const envPubId = getMorsePublicationId(network);
+  const envCapId = getMorsePublisherCapId(network);
 
   if (envPubId && envCapId) {
     return {
@@ -136,14 +203,12 @@ async function resolvePublicationContext(
     };
   }
 
-  if (
-    cachedContext &&
-    cachedContext.address === address &&
-    cachedContext.network === network
-  ) {
+  const cacheKey = `${network}:${address}`;
+  const cached = cachedContexts.get(cacheKey);
+  if (cached) {
     return {
-      publicationId: cachedContext.publicationId,
-      publisherCapId: cachedContext.publisherCapId,
+      publicationId: cached.publicationId,
+      publisherCapId: cached.publisherCapId,
     };
   }
 
@@ -172,12 +237,12 @@ async function resolvePublicationContext(
       });
     }
 
-    cachedContext = {
+    cachedContexts.set(cacheKey, {
       address,
       network,
       publicationId: cap.publicationId,
       publisherCapId: cap.id,
-    };
+    });
     return {
       publicationId: cap.publicationId,
       publisherCapId: cap.id,
@@ -196,12 +261,12 @@ async function resolvePublicationContext(
     storageMode: StorageMode.Blob,
   });
 
-  cachedContext = {
+  cachedContexts.set(cacheKey, {
     address,
     network,
     publicationId: created.publicationId,
     publisherCapId: created.publisherCapId,
-  };
+  });
 
   return {
     publicationId: created.publicationId,
@@ -211,10 +276,10 @@ async function resolvePublicationContext(
 
 export async function storePayloadOnMorse(
   payload: SealPayload,
-  sha256: string
+  sha256: string,
+  network = getMorseNetwork()
 ): Promise<MorseStoreResult> {
-  const network = getMorseNetwork();
-  const rawKey = process.env.MORSE_PRIVATE_KEY?.trim();
+  const rawKey = getMorsePrivateKey(network);
 
   if (!rawKey) {
     const walrusBlobId = `demo_walrus_${sha256.slice(0, 20)}`;
@@ -298,7 +363,7 @@ export async function appendArcLinkRevision(
   linkPayload: MorseArcLinkPayload
 ): Promise<MorseRevision2Result> {
   const network = storeResult.network;
-  const rawKey = process.env.MORSE_PRIVATE_KEY?.trim();
+  const rawKey = getMorsePrivateKey(network);
   const linkHash = sha256Hex(canonicalJson(linkPayload));
 
   if (

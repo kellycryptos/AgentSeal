@@ -21,14 +21,20 @@ export async function POST(req: Request) {
       );
     }
 
-    const { llmMode, payload, morse, arcTxHash, warnings } = parsed.data;
+    const { network, llmMode, payload, morse, arcTxHash, warnings } =
+      parsed.data;
     const sha256 = computePayloadSha256(payload);
+    const arcNetwork = network ?? morse.network;
 
-    const arcCheck = await verifyClientArcReceipt(arcTxHash, {
-      sha256,
-      walrusBlobId: morse.walrusBlobId,
-      morseEntryId: morse.morseEntryId,
-    });
+    const arcCheck = await verifyClientArcReceipt(
+      arcTxHash,
+      {
+        sha256,
+        walrusBlobId: morse.walrusBlobId,
+        morseEntryId: morse.morseEntryId,
+      },
+      arcNetwork
+    );
 
     if (!arcCheck.ok) {
       return NextResponse.json(
