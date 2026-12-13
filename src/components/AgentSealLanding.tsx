@@ -524,7 +524,7 @@ export function AgentSealLanding({
 
           <p className="mx-auto mt-2.5 max-w-xl text-xs leading-relaxed text-zinc-400/90 sm:text-[13px]">
             <span className="font-medium text-zinc-200">Why this matters:</span>{" "}
-            Built for auditable AI outputs—audits, decisions, and research—that
+            Built for auditable AI outputs (audits, decisions, and research) that
             cannot be silently edited later.
           </p>
 

@@ -510,7 +510,7 @@ test("AgentSealLanding renders Verified Mainnet Proof section with Arc and Walru
   assert.ok(html.includes("Why this matters:"));
   assert.ok(
     html.includes(
-      "Built for auditable AI outputs—audits, decisions, and research—that cannot be silently edited later."
+      "Built for auditable AI outputs (audits, decisions, and research) that cannot be silently edited later."
     )
   );
   assert.ok(html.includes("Verified Mainnet Proof"));
