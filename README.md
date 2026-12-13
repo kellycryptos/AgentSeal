@@ -94,14 +94,15 @@ Inside the **Verify Seal** inspector, AgentSeal fetches the Arc transaction call
 
 | Integration | Primitive / SDK Surface | Source Reference |
 | --- | --- | --- |
-| **Arc L1 (`5042` / `5042002`)** | `viem` native USDC settlement (`parseUnits(amount, 18)`), network config (`DEFAULT_NETWORK_CONFIGS`), client `buildClientArcTxRequest`, on-chain `verifyClientArcReceipt`, and RPC `getTransaction` lookup | [arc.ts](src/lib/arc.ts#L20-L405) · [networks.ts](src/lib/networks.ts#L1-L57) |
-| **Morse & Walrus (`@arcadiasystems/morse-sdk`)** | `createPublication`, `createCollection`, `addEntryFromBytes` (v1), `walrus.uploadBlob` + `publishDirect` (Rev #2), Aggregator HTTP read (Testnet & Mainnet) | [morse.ts](src/lib/morse.ts#L22-L542) |
-| **Canonical Hash & Calldata Codec** | Recursive `canonicalJson`, `computePayloadSha256`, `encodeCalldataHex`, `decodeCalldataHex` | [crypto.ts](src/lib/crypto.ts#L11-L84) |
-| **Split Seal Orchestration & Wallet Flow** | `prepareSealRun`, `finalizeSealRun`, EIP-6963 discovery, `switchOrAddArcChain` (`wallet_addEthereumChain`) & `eth_sendTransaction` | [seal-service.ts](src/lib/seal-service.ts#L73-L208) · [wallet-client.ts](src/lib/wallet-client.ts#L46-L233) |
-| **Cross-Chain Verifier** | `verifySealReference` validating Arc calldata digest, Walrus blob parity, and tamper overrides | [verify.ts](src/lib/verify.ts#L101-L326) |
-| **Multi-Provider Agent + Demo Fallback** | Auto-detects `GEMINI_API_KEY` → `OPENAI_API_KEY` → `GROQ_API_KEY` with deterministic offline fixtures | [agent.ts](src/lib/agent.ts#L281-L433) |
-| **Server Signing & Spending Limits** | `signSealPayload`, `verifySealPayloadSignature`, `createPrepareToken`, `claimFinalizeNonceAndTx`, `checkRateLimit`, `consumeLiveBudget` | [signing.ts](src/lib/signing.ts#L1-L265) · [limits.ts](src/lib/limits.ts#L1-L220) |
-| **API & Landing / Studio UI** | `/api/seal`, `/api/seal/prepare`, `/api/seal/finalize`, `/api/verify`, Testnet/Mainnet switcher, EIP-6963 wallet connect, Receipt Box, Break & Verify, and footer | [seal/route.ts](src/app/api/seal/route.ts) · [prepare/route.ts](src/app/api/seal/prepare/route.ts) · [finalize/route.ts](src/app/api/seal/finalize/route.ts) · [verify/route.ts](src/app/api/verify/route.ts) · [AgentSealLanding.tsx](src/components/AgentSealLanding.tsx) · [AgentSealWorkspace.tsx](src/components/AgentSealWorkspace.tsx) · [Footer.tsx](src/components/Footer.tsx) |
+| **Arc L1 (`5042` / `5042002`)** | `viem` native USDC settlement (`parseUnits(amount, 18)`), network config (`DEFAULT_NETWORK_CONFIGS`), client `buildClientArcTxRequest`, on-chain `verifyClientArcReceipt`, and RPC `getTransaction` lookup | [arc.ts](src/lib/arc.ts#L1-L536) · [networks.ts](src/lib/networks.ts#L1-L71) |
+| **Morse & Walrus (`@arcadiasystems/morse-sdk`)** | `createPublication`, `createCollection`, `addEntryFromBytes` (v1), `walrus.uploadBlob` + `publishDirect` (Rev #2), Aggregator HTTP read (Testnet & Mainnet) | [morse.ts](src/lib/morse.ts#L1-L598) |
+| **Canonical Hash & Calldata Codec** | Recursive `canonicalJson`, `computePayloadSha256`, `encodeCalldataHex`, `decodeCalldataHex` | [crypto.ts](src/lib/crypto.ts#L1-L84) |
+| **Split Seal Orchestration & Wallet Flow** | `prepareSealRun`, `finalizeSealRun`, EIP-6963 discovery, `switchOrAddArcChain` (`wallet_addEthereumChain`) & `eth_sendTransaction` | [seal-service.ts](src/lib/seal-service.ts#L1-L256) · [wallet-client.ts](src/lib/wallet-client.ts#L1-L276) |
+| **Cross-Chain Verifier** | `verifySealReference` validating Arc calldata digest, Walrus blob parity, server signature, non-zero USDC value, and tamper overrides | [verify.ts](src/lib/verify.ts#L1-L378) |
+| **Multi-Provider Agent + Demo Fallback** | Auto-detects `GEMINI_API_KEY` → `OPENAI_API_KEY` → `GROQ_API_KEY` with deterministic offline fixtures | [agent.ts](src/lib/agent.ts#L1-L475) |
+| **Server Signing & Spending Limits** | `signSealPayload`, `verifySealPayloadSignature`, `createPrepareToken`, `claimFinalizeNonceAndTx`, `checkRateLimit`, `consumeLiveBudget` | [signing.ts](src/lib/signing.ts#L1-L390) · [limits.ts](src/lib/limits.ts#L1-L323) |
+| **MCP Agent Server** | Stdio JSON-RPC 2.0 MCP server (`seal_output`, `verify_seal`) for autonomous agents and IDEs | [server.ts](src/mcp/server.ts#L1-L282) |
+| **API & Landing / Studio UI** | `/api/seal`, `/api/seal/prepare`, `/api/seal/finalize`, `/api/verify`, Testnet/Mainnet switcher, EIP-6963 wallet connect, Receipt Box, Break & Verify, and footer | [seal/route.ts](src/app/api/seal/route.ts#L1-L111) · [prepare/route.ts](src/app/api/seal/prepare/route.ts#L1-L84) · [finalize/route.ts](src/app/api/seal/finalize/route.ts#L1-L163) · [verify/route.ts](src/app/api/verify/route.ts#L1-L107) · [AgentSealLanding.tsx](src/components/AgentSealLanding.tsx#L1-L922) · [AgentSealWorkspace.tsx](src/components/AgentSealWorkspace.tsx#L1-L1468) · [Footer.tsx](src/components/Footer.tsx#L1-L82) |
 
 ### Verified Live Mainnet Receipt
 
@@ -163,7 +164,7 @@ Copy [`.env.example`](.env.example) to `.env.local` to switch from Demo Mode to 
 | `AGENTSEAL_DAILY_LIVE_SEAL_CAP` / `AGENTSEAL_PER_IP_DAILY_LIVE_CAP` | `25` / `5` | Daily global and per-IP caps for server-funded live runs before automatic simulation fallback |
 | `AGENTSEAL_RATE_LIMIT_PER_MIN` | `10` | Per-IP rate limit per minute on `/api/seal` and `/api/seal/prepare` |
 
-> **Mainnet Note:** Public Morse entries (`addEntryFromBytes` + `publishDirect`) run on Walrus mainnet with SUI + WAL only and do not require commercial Seal key-server credentials. Generic `ARC_PRIVATE_KEY`, `ARC_RECIPIENT_ADDRESS`, `ARC_RECEIPT_USDC`, and `MORSE_PRIVATE_KEY` work on **both** Mainnet and Testnet automatically; network-scoped overrides (`ARC_TESTNET_*`, `ARC_MAINNET_*`, `MORSE_TESTNET_*`, `MORSE_MAINNET_*`, `WALRUS_TESTNET_*`, `WALRUS_MAINNET_*`) remain supported in [`.env.example`](.env.example) when you want separate keys, RPC URLs, or Sui object IDs per network.
+> **Mainnet & Production Note:** Public Morse entries (`addEntryFromBytes` + `publishDirect`) run on Walrus mainnet with SUI + WAL only and do not require commercial Seal key-server credentials. Generic `ARC_PRIVATE_KEY`, `ARC_RECIPIENT_ADDRESS`, `ARC_RECEIPT_USDC`, and `MORSE_PRIVATE_KEY` apply to **both** Mainnet and Testnet (ensure those addresses are funded on both networks if you want live Server-Side runs on both). For multi-instance serverless deployments (e.g., Vercel), configure `AGENTSEAL_SIGNING_SECRET` and `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` so rate limits, spending caps, and finalize replay nonces stay global across cold starts.
 
 ---
 
@@ -206,6 +207,12 @@ Verifies an `arcTxHash`, `morseEntryId`, or `walrusBlobId` against Arc calldata 
 
 Returns `200 OK` with `verified`, `status` (`"verified" | "tampered" | "not_found"`), `bidirectionalLock`, `onChainSha256`, `recomputedSha256`, `hashMatches`, and `blobMatches`.
 
+### MCP Server (`npm run mcp`)
+
+AgentSeal exposes a zero-dependency stdio JSON-RPC 2.0 MCP server ([`src/mcp/server.ts`](src/mcp/server.ts)) for AI agents and IDEs with two tools:
+- `seal_output` (`{ prompt, presetId?, network?, live? }`) — defaults to `live: false` (Demo Simulation Mode) unless explicitly enabled.
+- `verify_seal` (`{ query, tamperedAnswer?, network? }`) — verifies Arc calldata, Walrus blob parity, server signature, and Morse Revision #2.
+
 ---
 
 ## Project Structure
@@ -245,8 +252,10 @@ AgentSeal/
 │       ├── types.ts                        # Shared protocol types
 │       ├── verify.ts                       # Cryptographic verification engine
 │       └── wallet-client.ts                # EIP-6963/1193 Arc chain switcher & tx sender
+│   └── mcp/
+│       └── server.ts                         # Stdio JSON-RPC 2.0 MCP server (seal_output, verify_seal)
 └── tests/
-    └── agentseal.test.ts                   # 8 unit & end-to-end verification tests
+    └── agentseal.test.ts                   # 18 unit, verification, MCP & security tests
 ```
 
 ---

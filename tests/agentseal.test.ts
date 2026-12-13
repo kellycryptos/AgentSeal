@@ -47,6 +47,7 @@ import { resetLimitsForTests } from "../src/lib/limits";
 import { POST as sealPost } from "../src/app/api/seal/route";
 import { POST as preparePost } from "../src/app/api/seal/prepare/route";
 import { POST as finalizePost } from "../src/app/api/seal/finalize/route";
+import { handleMcpMessage } from "../src/mcp/server";
 import type { MorseArcLinkPayload, SealPayload } from "../src/lib/types";
 import { verifySealReference } from "../src/lib/verify";
 import {
@@ -977,4 +978,83 @@ test("Pinned Mainnet Proof verifies live binding without serverSignature and fla
   assert.equal(tampered.verified, false);
   assert.equal(tampered.status, "tampered");
   assert.equal(tampered.hashMatches, false);
+});
+
+test("MCP server lists seal_output & verify_seal and executes simulated seal + tamper verify", async () => {
+  const initRes = await handleMcpMessage({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+  });
+  assert.ok(initRes?.result);
+
+  const listRes = await handleMcpMessage({
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/list",
+  });
+  const tools = (listRes?.result as { tools: Array<{ name: string }> }).tools;
+  assert.deepEqual(
+    tools.map((t) => t.name),
+    ["seal_output", "verify_seal"]
+  );
+
+  const sealRes = await handleMcpMessage({
+    jsonrpc: "2.0",
+    id: 3,
+    method: "tools/call",
+    params: {
+      name: "seal_output",
+      arguments: {
+        prompt: "Audit an ERC-4626 vault via MCP.",
+        presetId: "smart-contract-audit",
+        network: "mainnet",
+        live: false,
+      },
+    },
+  });
+  const sealText = (
+    sealRes?.result as { content: Array<{ text: string }> }
+  ).content[0].text;
+  const receipt = JSON.parse(sealText) as {
+    mode: string;
+    arcTxHash: string;
+    payload: { answer: string };
+  };
+  assert.equal(receipt.mode, "demo");
+
+  const verifyOkRes = await handleMcpMessage({
+    jsonrpc: "2.0",
+    id: 4,
+    method: "tools/call",
+    params: {
+      name: "verify_seal",
+      arguments: { query: receipt.arcTxHash, network: "mainnet" },
+    },
+  });
+  const verifyOk = JSON.parse(
+    (verifyOkRes?.result as { content: Array<{ text: string }> }).content[0].text
+  ) as { verified: boolean; isSimulated: boolean };
+  assert.equal(verifyOk.verified, true);
+  assert.equal(verifyOk.isSimulated, true);
+
+  const verifyTamperedRes = await handleMcpMessage({
+    jsonrpc: "2.0",
+    id: 5,
+    method: "tools/call",
+    params: {
+      name: "verify_seal",
+      arguments: {
+        query: receipt.arcTxHash,
+        tamperedAnswer: `${receipt.payload.answer}!`,
+        network: "mainnet",
+      },
+    },
+  });
+  const verifyTampered = JSON.parse(
+    (verifyTamperedRes?.result as { content: Array<{ text: string }> }).content[0]
+      .text
+  ) as { verified: boolean; status: string };
+  assert.equal(verifyTampered.verified, false);
+  assert.equal(verifyTampered.status, "tampered");
 });

@@ -508,7 +508,7 @@ export function AgentSealLanding({
 
         {/* Hero Section */}
         <section className="relative mx-auto flex w-full max-w-6xl flex-col items-center px-4 pb-12 pt-14 text-center sm:px-6 sm:pb-16 sm:pt-20">
-          <h1 className="mx-auto max-w-4xl text-4xl font-extrabold uppercase leading-[1.04] tracking-[-0.03em] text-white sm:text-6xl lg:text-[4.25rem]">
+          <h1 className="mx-auto max-w-4xl break-words text-3xl font-extrabold uppercase leading-[1.06] tracking-[-0.03em] text-white sm:text-5xl lg:text-[4.25rem]">
             EVERY AI RUN,{" "}
             <span className="bg-gradient-to-r from-sky-300 via-blue-400 to-indigo-400 bg-clip-text text-transparent drop-shadow-[0_0_28px_rgba(96,165,250,0.35)]">
               CRYPTOGRAPHICALLY

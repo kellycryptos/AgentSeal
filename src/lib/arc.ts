@@ -359,24 +359,26 @@ export async function fetchOnChainArcBinding(
 ): Promise<OnChainArcLookup | null> {
   if (!isHash(txHash)) return null;
 
-  try {
-    const expectedChainId = getArcChainId(network);
-    const rpcUrl = getArcRpcUrl(network);
-    const chain = createArcChain(network);
-    const publicClient = createPublicClient({
-      chain,
-      transport: http(rpcUrl, { timeout: 10_000 }),
-    });
+  const expectedChainId = getArcChainId(network);
+  const rpcUrl = getArcRpcUrl(network);
+  const chain = createArcChain(network);
+  const publicClient = createPublicClient({
+    chain,
+    transport: http(rpcUrl, { timeout: 12_000, retryCount: 1, retryDelay: 300 }),
+  });
 
-    const [rpcChainId, tx, txReceipt] = await Promise.all([
-      publicClient.getChainId().catch(() => null),
+  try {
+    const [tx, txReceipt] = await Promise.all([
       publicClient.getTransaction({ hash: txHash }),
       publicClient.getTransactionReceipt({ hash: txHash }).catch(() => null),
     ]);
-    if (rpcChainId !== null && rpcChainId !== expectedChainId) return null;
     if (!tx || !tx.input || txReceipt?.status !== "success") return null;
-    if (tx.chainId !== undefined && Number(tx.chainId) !== expectedChainId) {
-      return null;
+
+    if (tx.chainId !== undefined) {
+      if (Number(tx.chainId) !== expectedChainId) return null;
+    } else {
+      const rpcChainId = await publicClient.getChainId().catch(() => null);
+      if (rpcChainId !== null && rpcChainId !== expectedChainId) return null;
     }
 
     const decoded = decodeCalldataHex(tx.input);
