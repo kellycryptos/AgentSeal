@@ -67,15 +67,15 @@ const DEMO_FIXTURES: DemoFixture[] = [
       "AgentSeal binds three primitives into a single verifiable execution artifact:",
       "",
       "1. **Deterministic Digest**: The structured payload (`prompt`, `answer`, `reasoning`, `metadata`) is canonicalized (sorted JSON keys) and hashed with `SHA-256`.",
-      "2. **Permanent Storage**: The full payload is committed to **Walrus** via **Morse**, yielding an immutable `walrusBlobId` and `morseEntryId`.",
-      "3. **On-Chain Receipt**: A **USDC** transaction on **Arc Testnet** embeds `AGENTSEAL|v1|<sha256>|<walrusBlobId>|<morseEntryId>` directly in transaction calldata.",
+      "2. **Public Storage**: The full payload is committed to **Walrus** via **Morse**, yielding a content-addressed `walrusBlobId` and a `morseEntryId`.",
+      "3. **Signed On-Chain Receipt**: A **USDC** transaction on **Arc** embeds `AGENTSEAL|v2|<sha256>|<walrusBlobId>|<morseEntryId>|<signature>` in transaction calldata.",
       "",
-      "Because modifying a single byte in the stored payload changes its `SHA-256` digest, any third party can independently detect silent post-hoc tampering.",
+      "Changing a single byte of the payload changes its `SHA-256` digest, and the server signature shows which AgentSeal deployment issued it.",
     ].join("\n"),
     reasoning: [
       "1. **Threat Model**: Addressed silent server-side alteration of AI outputs, timestamps, or reasoning traces after user delivery.",
       "2. **Binding Mechanism**: Embedded both the content digest (`sha256`) and storage pointer (`walrusBlobId`) in one immutable EVM transaction.",
-      "3. **Verification**: Re-fetching the blob and recomputing canonical `SHA-256` reduces trust in any centralized API server to zero.",
+      "3. **Verification**: Re-fetching the blob, recomputing canonical `SHA-256` and checking the signature detects later edits.",
     ].join("\n"),
   },
 ];
@@ -261,17 +261,16 @@ function runDemoAgent(prompt: string, presetId?: string): {
   const promptHashShort = sha256Hex(trimmed).slice(0, 10);
   return {
     answer: [
-      `### Sealed Analysis (\`${promptHashShort}\`)`,
+      `### Simulated Placeholder (\`${promptHashShort}\`)`,
       "",
-      `Evaluated prompt: *"${trimmed.slice(0, 180)}${trimmed.length > 180 ? "..." : ""}"*`,
+      "No AI model was called for this prompt, so this text does not answer it.",
       "",
-      "- **Primary Finding**: Deterministic execution requires binding the canonical payload digest (`SHA-256`) to both immutable blob storage (Walrus via Morse) and settlement calldata (Arc Testnet).",
-      "- **Verification Path**: Recomputing `SHA-256` over the retrieved Walrus payload confirms bit-exact integrity against the on-chain Arc receipt.",
+      `Prompt received: *"${trimmed.slice(0, 180)}${trimmed.length > 180 ? "..." : ""}"*`,
+      "",
+      "The hashing and tamper check still run on this payload, so the seal flow can be tried end to end.",
     ].join("\n"),
     reasoning: [
-      "1. **Input Normalization**: Normalized prompt whitespace and computed prompt digest for deterministic audit tracking.",
-      "2. **Structured Synthesis**: Generated self-contained `answer` and `reasoning` fields suitable for canonical JSON serialization.",
-      "3. **Seal Readiness**: Prepared payload schema `agentseal.v1` for Walrus persistence and Arc calldata commitment.",
+      "Simulated run. No model reasoning was produced.",
     ].join("\n"),
     model: "agentseal-fixture-v1",
     provider: "demo-fixture",
@@ -280,15 +279,17 @@ function runDemoAgent(prompt: string, presetId?: string): {
 
 export async function runAgentPrompt(
   prompt: string,
-  presetId?: string
+  presetId?: string,
+  options: { live?: boolean } = {}
 ): Promise<{ output: AgentOutput; mode: ExecutionMode; warning?: string }> {
   const normalizedPrompt = prompt.trim();
   const promptHash = sha256Hex(normalizedPrompt);
   const timestamp = new Date().toISOString();
 
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  const openaiKey = process.env.OPENAI_API_KEY?.trim();
-  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const live = options.live !== false;
+  const geminiKey = live ? process.env.GEMINI_API_KEY?.trim() : undefined;
+  const openaiKey = live ? process.env.OPENAI_API_KEY?.trim() : undefined;
+  const groqKey = live ? process.env.GROQ_API_KEY?.trim() : undefined;
   const customModel = process.env.LLM_MODEL?.trim();
 
   if (geminiKey) {

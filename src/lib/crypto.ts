@@ -3,6 +3,7 @@ import type { SealPayload } from "./types";
 
 const CALLDATA_PREFIX = "AGENTSEAL";
 const CALLDATA_VERSION = "v1";
+const SIGNED_CALLDATA_VERSION = "v2";
 
 /**
  * Produces deterministic canonical JSON by sorting object keys recursively.
@@ -35,15 +36,18 @@ export interface CalldataBinding {
   sha256: string;
   walrusBlobId: string;
   morseEntryId: string;
+  /** Server signature over the seal. Present in v2 calldata. */
+  signature?: string;
 }
 
 export function formatCalldataMemo(binding: CalldataBinding): string {
   return [
     CALLDATA_PREFIX,
-    CALLDATA_VERSION,
+    binding.signature ? SIGNED_CALLDATA_VERSION : CALLDATA_VERSION,
     binding.sha256.toLowerCase(),
     binding.walrusBlobId,
     binding.morseEntryId,
+    ...(binding.signature ? [binding.signature] : []),
   ].join("|");
 }
 
@@ -62,11 +66,16 @@ export function decodeCalldataHex(
   }
   const memo = Buffer.from(clean, "hex").toString("utf8");
   const parts = memo.split("|");
-  if (parts.length !== 5) return null;
-  const [prefix, version, sha256, walrusBlobId, morseEntryId] = parts;
+  const [prefix, version, sha256, walrusBlobId, morseEntryId, signature] =
+    parts;
+  const unsigned = version === CALLDATA_VERSION && parts.length === 5;
+  const signed =
+    version === SIGNED_CALLDATA_VERSION &&
+    parts.length === 6 &&
+    /^0x[0-9a-f]{130}$/i.test(signature);
   if (
     prefix !== CALLDATA_PREFIX ||
-    version !== CALLDATA_VERSION ||
+    !(unsigned || signed) ||
     !/^[0-9a-f]{64}$/i.test(sha256) ||
     !walrusBlobId ||
     !morseEntryId
@@ -79,6 +88,7 @@ export function decodeCalldataHex(
       sha256: sha256.toLowerCase(),
       walrusBlobId,
       morseEntryId,
+      ...(signed ? { signature } : {}),
     },
   };
 }

@@ -66,6 +66,13 @@ export interface PreparedSealResponse {
   payload: SealPayload;
   morse: PreparedMorseMeta;
   arcTxRequest: ArcTxRequest;
+  /** Server signature that goes into the Arc calldata. */
+  signature: string;
+  issuedAt: number;
+  /** Proves to /finalize that these values came from /prepare unchanged. */
+  ticket: string;
+  /** A live service failed, so this run must not be paid for. */
+  serviceFailed?: boolean;
   warnings?: string[];
 }
 
@@ -96,8 +103,14 @@ export interface SealReceipt {
 
 export interface VerifyResult {
   verified: boolean;
-  status: "verified" | "tampered" | "not_found";
+  status: "verified" | "tampered" | "unverified" | "not_found";
   mode: ExecutionMode;
+  /** Nothing was written to Arc, so this only checks a stored copy. */
+  simulated: boolean;
+  /** A trusted AgentSeal key issued the seal. */
+  signerVerified: boolean;
+  signer?: string;
+  payloadSource: "walrus" | "server-cache" | "browser-copy" | "none";
   arcNetwork: ChainNetwork;
   arcTxHash: string;
   arcExplorerUrl: string;

@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { verifyClientArcReceipt } from "@/lib/arc";
+import { getArcChainId, verifyClientArcReceipt } from "@/lib/arc";
 import { computePayloadSha256 } from "@/lib/crypto";
+import { claimOnce, releaseClaim } from "@/lib/limits";
 import { finalizeSealRun, SealFinalizeSchema } from "@/lib/seal-service";
+import { checkTicket } from "@/lib/signing";
 
 export const maxDuration = 60;
 
@@ -21,36 +23,74 @@ export async function POST(req: Request) {
       );
     }
 
-    const { network, llmMode, payload, morse, arcTxHash, warnings } =
-      parsed.data;
-    const sha256 = computePayloadSha256(payload);
-    const arcNetwork = network ?? morse.network;
-
-    const arcCheck = await verifyClientArcReceipt(
+    const {
+      network,
+      llmMode,
+      payload,
+      morse,
       arcTxHash,
-      {
-        sha256,
-        walrusBlobId: morse.walrusBlobId,
-        morseEntryId: morse.morseEntryId,
-      },
-      arcNetwork
+      warnings,
+      signature,
+      issuedAt,
+      ticket,
+    } = parsed.data;
+    const sha256 = computePayloadSha256(payload);
+    const issuedHere = checkTicket(
+      { arcNetwork: network, llmMode, sha256, signature, issuedAt, morse },
+      ticket
     );
-
-    if (!arcCheck.ok) {
+    if (!issuedHere) {
       return NextResponse.json(
-        { error: arcCheck.error, requestId },
+        {
+          error:
+            "This seal was not issued by this server, was changed, or has expired.",
+          requestId,
+        },
         { status: 400 }
       );
     }
 
-    const receipt = await finalizeSealRun({
-      llmMode,
-      payload,
-      sha256,
-      morse,
-      arcResult: arcCheck.result,
-      warnings,
-    });
+    const claim = `${getArcChainId(network)}:${sha256}`;
+    if (!(await claimOnce(claim))) {
+      return NextResponse.json(
+        { error: "This seal has already been finalized.", requestId },
+        { status: 409 }
+      );
+    }
+
+    let receipt;
+    try {
+      const arcCheck = await verifyClientArcReceipt(
+        arcTxHash,
+        {
+          sha256,
+          walrusBlobId: morse.walrusBlobId,
+          morseEntryId: morse.morseEntryId,
+          signature,
+        },
+        network
+      );
+
+      if (!arcCheck.ok) {
+        await releaseClaim(claim);
+        return NextResponse.json(
+          { error: arcCheck.error, requestId },
+          { status: 400 }
+        );
+      }
+
+      receipt = await finalizeSealRun({
+        llmMode,
+        payload,
+        sha256,
+        morse,
+        arcResult: arcCheck.result,
+        warnings,
+      });
+    } catch (err) {
+      await releaseClaim(claim);
+      throw err;
+    }
 
     return NextResponse.json(receipt, { status: 200 });
   } catch (err) {

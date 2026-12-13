@@ -3,10 +3,12 @@ import { runAgentPrompt } from "./agent";
 import {
   type ArcReceiptResult,
   buildClientArcTxRequest,
+  getArcChainId,
   getArcNetwork,
 } from "./arc";
 import { computePayloadSha256 } from "./crypto";
 import { saveReceiptToStore } from "./demo-store";
+import { issueTicket, signSeal } from "./signing";
 import {
   appendArcLinkRevision,
   getMorseNetwork,
@@ -34,7 +36,10 @@ export const SealPromptSchema = z.object({
 });
 
 export const SealFinalizeSchema = z.object({
-  network: z.enum(["testnet", "mainnet"]).optional(),
+  network: z.enum(["testnet", "mainnet"]),
+  signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/),
+  issuedAt: z.number().int().positive(),
+  ticket: z.string().regex(/^[0-9a-f]{64}$/),
   llmMode: z.enum(["live", "demo"]),
   payload: z.object({
     version: z.literal("agentseal.v1"),
@@ -63,7 +68,7 @@ export const SealFinalizeSchema = z.object({
     .string()
     .trim()
     .regex(/^0x[0-9a-fA-F]{64}$/, "Invalid Arc transaction hash"),
-  warnings: z.array(z.string()).optional(),
+  warnings: z.array(z.string().max(500)).max(5).optional(),
 });
 
 /**
@@ -73,13 +78,14 @@ export const SealFinalizeSchema = z.object({
 export async function prepareSealRun(
   prompt: string,
   presetId?: string,
-  network?: ChainNetwork
+  network?: ChainNetwork,
+  options: { live?: boolean } = {}
 ): Promise<PreparedSealResponse> {
   const warnings: string[] = [];
   const arcNetwork = network ?? getArcNetwork();
   const morseNetwork = network ?? getMorseNetwork();
 
-  const agentResult = await runAgentPrompt(prompt, presetId);
+  const agentResult = await runAgentPrompt(prompt, presetId, options);
   if (agentResult.warning) warnings.push(agentResult.warning);
 
   const payload: SealPayload = {
@@ -91,7 +97,10 @@ export async function prepareSealRun(
   };
   const sha256 = computePayloadSha256(payload);
 
-  const morseResult = await storePayloadOnMorse(payload, sha256, morseNetwork);
+  // A fallback answer must never be written to a chain as if the model said it.
+  const morseResult = await storePayloadOnMorse(payload, sha256, morseNetwork, {
+    live: options.live !== false && !agentResult.warning,
+  });
   if (morseResult.warning) warnings.push(morseResult.warning);
 
   const morse: PreparedMorseMeta = {
@@ -111,14 +120,25 @@ export async function prepareSealRun(
       : {}),
   };
 
+  const binding = {
+    sha256,
+    walrusBlobId: morse.walrusBlobId,
+    morseEntryId: morse.morseEntryId,
+  };
+  const signature = await signSeal(getArcChainId(arcNetwork), binding);
   const arcTxRequest = buildClientArcTxRequest(
-    {
-      sha256,
-      walrusBlobId: morse.walrusBlobId,
-      morseEntryId: morse.morseEntryId,
-    },
+    { ...binding, signature },
     arcNetwork
   );
+  const issuedAt = Date.now();
+  const ticket = issueTicket({
+    arcNetwork,
+    llmMode: agentResult.mode,
+    sha256,
+    signature,
+    issuedAt,
+    morse,
+  });
 
   return {
     llmMode: agentResult.mode,
@@ -127,6 +147,12 @@ export async function prepareSealRun(
     payload,
     morse,
     arcTxRequest,
+    signature,
+    issuedAt,
+    ticket,
+    ...(agentResult.warning || morseResult.warning
+      ? { serviceFailed: true }
+      : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
@@ -170,7 +196,13 @@ export async function finalizeSealRun(params: {
     publisherCapId: morse.publisherCapId,
   };
 
-  const rev2Result = await appendArcLinkRevision(morseStoreInput, arcLinkPayload);
+  // Never write a simulated transaction hash to real storage.
+  const rev2Result = await appendArcLinkRevision(
+    arcResult.mode === "live"
+      ? morseStoreInput
+      : { ...morseStoreInput, mode: "demo" },
+    arcLinkPayload
+  );
   if (rev2Result.warning) warnings.push(rev2Result.warning);
 
   const overallMode: ExecutionMode =

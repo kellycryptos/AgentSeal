@@ -23,7 +23,7 @@ Right now, if an AI gives you an answer, someone could change that answer later 
 
 AgentSeal fixes that. Every time the AI runs, it locks the answer in two places:
 
-1. It saves the full answer permanently on **Walrus**.
+1. It saves the full answer on **Walrus** for a paid storage period.
 2. It also sends a small **USDC** payment on **Arc** that includes a fingerprint of that answer.
 
 Because both places point to each other, anyone can later check whether the answer is still exactly the same. If even one word has been changed, it shows up as tampered.
@@ -39,9 +39,9 @@ So it’s basically a way to prove that an AI output hasn’t been edited after 
 AI outputs delivered by centralized APIs can be silently altered after generation. **AgentSeal** turns every agent execution into a tamper-evident, cross-chain artifact:
 
 1. **Deterministic Payload & Digest** — Structures `{ prompt, answer, reasoning, metadata }` under `agentseal.v1`, recursively sorts keys (`canonicalJson`), and computes its `SHA-256` digest.
-2. **Immutable Payload Storage (Morse / Walrus v1)** — Publishes the canonical payload to **Walrus** via `@arcadiasystems/morse-sdk`, yielding `morseEntryId` and `walrusBlobId`.
-3. **On-Chain Settlement Proof (Arc USDC)** — Sends a native **USDC** transaction on **Arc** (`5042002` testnet / `5042` mainnet) with `AGENTSEAL|v1|<sha256>|<walrusBlobId>|<morseEntryId>` embedded in transaction calldata — either via the server relayer / Demo Mode (`POST /api/seal`) or directly from a user's connected EIP-1193 browser wallet (`POST /api/seal/prepare` → `eth_sendTransaction`).
-4. **Bi-Directional Back-Link (Morse Rev #2)** — Commits a second revision (`agentseal.arc-link.v1`) onto the same Morse entry containing the verified `arcTxHash` (`POST /api/seal/finalize` verifies the on-chain Arc calldata before linking).
+2. **Public Payload Storage (Morse / Walrus v1)** — Publishes the canonical payload to **Walrus** via `@arcadiasystems/morse-sdk`, yielding `morseEntryId` and `walrusBlobId`.
+3. **On-Chain Settlement Proof (Arc USDC)** — Sends a native **USDC** transaction on **Arc** (`5042002` testnet / `5042` mainnet) with `AGENTSEAL|v2|<sha256>|<walrusBlobId>|<morseEntryId>|<signature>` embedded in transaction calldata — either via the server relayer / Demo Mode (`POST /api/seal`) or directly from a user's connected EIP-1193 browser wallet (`POST /api/seal/prepare` → `eth_sendTransaction`).
+4. **Bi-Directional Back-Link (Morse Rev #2)** — Commits a second revision (`agentseal.arc-link.v1`) onto the same Morse entry containing the verified `arcTxHash` (`POST /api/seal/finalize` requires the signed ticket from `/prepare`, then checks the on-chain calldata, amount and recipient before linking).
 
 Neither record stands in isolation: **Arc calldata commits to the Walrus payload, and Morse Revision #2 commits back to the Arc transaction.**
 
@@ -62,8 +62,20 @@ Neither record stands in isolation: **Arc calldata commits to the Walrus payload
 **Arc Transaction Calldata (`UTF-8` encoded as `0x` hex):**
 
 ```text
-AGENTSEAL|v1|<sha256>|<walrusBlobId>|<morseEntryId>
+AGENTSEAL|v2|<sha256>|<walrusBlobId>|<morseEntryId>|<signature>
 ```
+
+`signature` is a `personal_sign` signature by the server's signing key over these lines:
+
+```text
+AgentSeal seal v2
+<arcChainId>
+<sha256>
+<walrusBlobId>
+<morseEntryId>
+```
+
+Unsigned `v1` calldata still verifies when a trusted wallet sent the transaction.
 
 **Morse Revision #2 Back-Link (`agentseal.arc-link.v1`):**
 
@@ -85,8 +97,22 @@ AGENTSEAL|v1|<sha256>|<walrusBlobId>|<morseEntryId>
 
 Inside the **Verify Seal** inspector, AgentSeal fetches the Arc transaction calldata (`tx.input`), retrieves the Walrus payload, and recomputes `SHA-256` over canonical JSON:
 
-- **Authentic Payload** → `VERIFIED` (`hashMatches: true`, `blobMatches: true`, `bidirectionalLock: true`).
+- **Authentic Payload** → `VERIFIED` (`hashMatches: true`, `blobMatches: true`, `signerVerified: true`).
+- **Matching hash, unknown issuer or unreadable Walrus blob** → `NOT VERIFIED`.
+- **Simulated demo run** → `VERIFIED · SIMULATED`. This exercises the tamper check and proves nothing about origin.
 - **1-Char Mutation (`Simulate 1-Char Tamper`)** → Immediately flips to `TAMPERED`, displaying the diverging `Recomputed SHA-256` against the immutable `Arc Calldata SHA-256`.
+
+---
+
+## What a Seal Proves
+
+A `VERIFIED` live seal shows that this AgentSeal server issued the payload, that it has not changed since, and that it was committed to Arc no later than that transaction's block.
+
+It relies on the server operator. It does not prove that a particular AI model produced the answer, because model providers do not sign their responses. Storage also ends: Walrus blobs are deletable and last only for the paid epochs (`WALRUS_EPOCHS`).
+
+### Spending protection
+
+The demo is open to anyone, so server-funded seals are capped per visitor and per day. Past the cap, the demo keeps working as a clearly labelled simulation and wallet users are told before they pay. Connect a Vercel KV or Upstash store for the caps to hold across serverless instances, and keep only small balances in the server wallets.
 
 ---
 
@@ -151,6 +177,13 @@ Copy [`.env.example`](.env.example) to `.env.local` to switch from Demo Mode to 
 | `ARC_PRIVATE_KEY` | `—` | EVM hex key funded with native USDC for gas + receipt transfer (shared across Mainnet & Testnet unless overridden) |
 | `ARC_RECIPIENT_ADDRESS` | Signer address | Recipient address for the Arc receipt transfer (shared unless overridden) |
 | `ARC_RECEIPT_USDC` | `0.0001` | Native USDC transfer value (18-decimal gas unit on Arc) |
+| `SEAL_SIGNING_KEY` | `ARC_PRIVATE_KEY` | Signs every seal |
+| `SEAL_TRUSTED_SIGNERS` | `—` | Extra trusted addresses, such as old keys |
+| `DEMO_LIVE_SEALS` | `on` | `off` makes the no-wallet demo always simulate |
+| `LIVE_SEALS_PER_HOUR_PER_IP` | `5` | Server-funded seals per visitor |
+| `LIVE_SEALS_PER_DAY` | `50` | Server-funded seals per day, `0` to stop them |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | `—` | Shared counter store for the caps |
+| `WALRUS_EPOCHS` | `13` mainnet, `30` testnet | Paid storage period |
 | `MORSE_NETWORK` | `mainnet` | `mainnet` or `testnet` for Sui + Walrus |
 | `MORSE_PRIVATE_KEY` | `—` | Bech32 `suiprivkey1...` funded with SUI + WAL (shared across Mainnet & Testnet unless overridden) |
 | `MORSE_PUBLICATION_ID` | Auto-created | Existing Morse publication object ID |
@@ -183,8 +216,9 @@ Returns `200 OK` with a `SealReceipt` containing `mode`, `arcNetwork`, `morseNet
 Split endpoints used when sealing via a connected browser wallet:
 
 1. **`POST /api/seal/prepare`** accepts `{ prompt, presetId?, network? }`, runs the AI prompt, hashes `agentseal.v1`, publishes v1 to Walrus via Morse on the selected network, and returns `{ llmMode, morseMode, sha256, payload, morse, arcTxRequest }`.
+The response also includes `signature`, `issuedAt` and `ticket`, which expire after 30 minutes.
 2. The client submits `arcTxRequest` (`to`, `valueHex`, `data`) on Arc (`5042002` or `5042`) via `eth_sendTransaction`.
-3. **`POST /api/seal/finalize`** accepts `{ network?, llmMode, payload, morse, arcTxHash, warnings? }`, recomputes `sha256`, confirms on-chain via `verifyClientArcReceipt` that the Arc transaction succeeded with matching calldata, appends Morse Revision #2, and returns the completed `SealReceipt`.
+3. **`POST /api/seal/finalize`** accepts `{ network, llmMode, payload, morse, signature, issuedAt, ticket, arcTxHash, warnings? }`, rejects anything `/prepare` did not issue, confirms on-chain via `verifyClientArcReceipt` that the Arc transaction succeeded with matching calldata, amount and recipient, appends Morse Revision #2, and returns the completed `SealReceipt`.
 
 ### `POST /api/verify` & `GET /api/verify?query=<ref>&network=testnet|mainnet`
 
@@ -198,7 +232,7 @@ Verifies an `arcTxHash`, `morseEntryId`, or `walrusBlobId` against Arc calldata 
 }
 ```
 
-Returns `200 OK` with `verified`, `status` (`"verified" | "tampered" | "not_found"`), `bidirectionalLock`, `onChainSha256`, `recomputedSha256`, `hashMatches`, and `blobMatches`.
+Returns `200 OK` with `verified`, `status` (`"verified" | "tampered" | "unverified" | "not_found"`), `simulated`, `signerVerified`, `payloadSource`, `bidirectionalLock`, `onChainSha256`, `recomputedSha256`, `hashMatches`, and `blobMatches`.
 
 ---
 
@@ -238,7 +272,8 @@ AgentSeal/
 │       ├── verify.ts                       # Cryptographic verification engine
 │       └── wallet-client.ts                # EIP-6963/1193 Arc chain switcher & tx sender
 └── tests/
-    └── agentseal.test.ts                   # 8 unit & end-to-end verification tests
+    └── agentseal.test.ts                   # Unit & end-to-end verification tests
+│   └── security.test.ts                    # Forgery, payment, replay & spending-limit tests
 ```
 
 ---

@@ -138,6 +138,16 @@ function createWalrusWriteAdapter(
   );
 }
 
+/**
+ * How long uploads are paid for. A Walrus epoch is 2 weeks on mainnet and
+ * 1 day on testnet, and 53 epochs is the most that can be bought at once.
+ */
+export function getWalrusEpochs(network = getMorseNetwork()): number {
+  const raw = Number(process.env.WALRUS_EPOCHS);
+  if (Number.isInteger(raw) && raw >= 1 && raw <= 53) return raw;
+  return network === "mainnet" ? 13 : 30;
+}
+
 export function getWalrusBlobUrl(
   walrusBlobId: string,
   network = getMorseNetwork()
@@ -279,9 +289,11 @@ async function resolvePublicationContext(
 export async function storePayloadOnMorse(
   payload: SealPayload,
   sha256: string,
-  network = getMorseNetwork()
+  network = getMorseNetwork(),
+  options: { live?: boolean } = {}
 ): Promise<MorseStoreResult> {
-  const rawKey = getMorsePrivateKey(network);
+  const rawKey =
+    options.live === false ? undefined : getMorsePrivateKey(network);
 
   if (!rawKey) {
     const walrusBlobId = `demo_walrus_${sha256.slice(0, 20)}`;
@@ -328,7 +340,8 @@ export async function storePayloadOnMorse(
       name: `seal-${sha256.slice(0, 12)}`,
       bytes,
       contentType: "application/json",
-      upload: { epochs: 3, deletable: true },
+      // Morse entries require deletable blobs.
+      upload: { epochs: getWalrusEpochs(network), deletable: true },
     });
 
     const morseEntryId = `${publicationId}:${COLLECTION_NAME}:${entry.entryId}`;
@@ -399,7 +412,7 @@ export async function appendArcLinkRevision(
 
     const bytes = new TextEncoder().encode(canonicalJson(linkPayload));
     const uploaded = await walrus.uploadBlob(bytes, {
-      epochs: 3,
+      epochs: getWalrusEpochs(network),
       deletable: true,
     });
 

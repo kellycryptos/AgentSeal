@@ -179,6 +179,22 @@ export function getArcReceiptUsdcAmount(
   );
 }
 
+/** Stand-in hash for a run that sends nothing. It exists on no chain. */
+export function getSimulatedArcTxHash(
+  memo: string,
+  network: ChainNetwork
+): string {
+  return `0x${sha256Hex(network === "mainnet" ? `arc-demo:mainnet:${memo}` : `arc-demo:${memo}`)}`;
+}
+
+/** What a wallet-paid receipt must actually pay before it is accepted. */
+export function getArcPaymentRequirement(network = getArcNetwork()) {
+  return {
+    to: getArcRecipientAddress(network),
+    minValue: parseUnits(getArcReceiptUsdcAmount(network), 18),
+  };
+}
+
 /** Builds the EVM transaction request parameters for client-wallet Arc USDC settlement. */
 export function buildClientArcTxRequest(
   binding: CalldataBinding,
@@ -203,30 +219,40 @@ export function buildClientArcTxRequest(
 
 export async function sendArcReceipt(
   binding: CalldataBinding,
-  network = getArcNetwork()
+  network = getArcNetwork(),
+  options: { live?: boolean } = {}
 ): Promise<ArcReceiptResult> {
   const chainId = getArcChainId(network);
   const calldataMemo = formatCalldataMemo(binding);
   const calldataHex = encodeCalldataHex(binding);
   const rawKey = getArcPrivateKey(network);
 
-  if (!rawKey) {
-    const hashSeed =
-      network === "mainnet"
-        ? `arc-demo:mainnet:${calldataMemo}`
-        : `arc-demo:${calldataMemo}`;
-    const simulatedHash = `0x${sha256Hex(hashSeed)}`;
-    return {
-      mode: "demo",
-      network,
-      arcTxHash: simulatedHash,
-      arcExplorerUrl: getArcExplorerTxUrl(simulatedHash, network),
-      arcChainId: chainId,
-      calldataHex,
-      calldataMemo,
-    };
-  }
+  const receiptFor = (
+    mode: ExecutionMode,
+    arcTxHash: string,
+    warning?: string
+  ): ArcReceiptResult => ({
+    mode,
+    network,
+    arcTxHash,
+    arcExplorerUrl: getArcExplorerTxUrl(arcTxHash, network),
+    arcChainId: chainId,
+    calldataHex,
+    calldataMemo,
+    ...(warning ? { warning } : {}),
+  });
 
+  const simulated = (warning?: string) =>
+    receiptFor(
+      "demo",
+      getSimulatedArcTxHash(calldataMemo, network),
+      warning
+    );
+
+  if (!rawKey || options.live === false) return simulated();
+
+  // Once a hash exists, money may have moved, so it must never be discarded.
+  let sentHash: `0x${string}` | undefined;
   try {
     const rpcUrl = getArcRpcUrl(network);
     const chain = createArcChain(network);
@@ -244,42 +270,34 @@ export async function sendArcReceipt(
       transport: http(rpcUrl, { timeout: 15_000 }),
     });
 
-    const hash = await walletClient.sendTransaction({
+    sentHash = await walletClient.sendTransaction({
       to: recipient,
       value: parseUnits(usdcAmount, 18),
       data: calldataHex,
     });
 
-    await publicClient.waitForTransactionReceipt({
-      hash,
+    const txReceipt = await publicClient.waitForTransactionReceipt({
+      hash: sentHash,
       timeout: 30_000,
     });
+    if (txReceipt.status !== "success") {
+      return simulated(
+        `Arc transaction ${sentHash} reverted, so this run is not sealed on-chain.`
+      );
+    }
 
-    return {
-      mode: "live",
-      network,
-      arcTxHash: hash,
-      arcExplorerUrl: getArcExplorerTxUrl(hash, network),
-      arcChainId: chainId,
-      calldataHex,
-      calldataMemo,
-    };
+    return receiptFor("live", sentHash);
   } catch (err) {
-    const hashSeed =
-      network === "mainnet"
-        ? `arc-demo:mainnet:${calldataMemo}`
-        : `arc-demo:${calldataMemo}`;
-    const simulatedHash = `0x${sha256Hex(hashSeed)}`;
-    return {
-      mode: "demo",
-      network,
-      arcTxHash: simulatedHash,
-      arcExplorerUrl: getArcExplorerTxUrl(simulatedHash, network),
-      arcChainId: chainId,
-      calldataHex,
-      calldataMemo,
-      warning: `Arc ${network} settlement failed (${err instanceof Error ? err.message : "error"}); used Demo Mode receipt.`,
-    };
+    if (sentHash) {
+      return receiptFor(
+        "live",
+        sentHash,
+        "Arc transaction was sent but not confirmed yet. Verify it again shortly."
+      );
+    }
+    return simulated(
+      `Arc ${network} settlement failed (${err instanceof Error ? err.message : "error"}); used Demo Mode receipt.`
+    );
   }
 }
 
@@ -339,7 +357,8 @@ export type ClientArcVerifyResult =
 export async function verifyClientArcReceipt(
   txHash: string,
   expectedBinding: CalldataBinding,
-  network = getArcNetwork()
+  network = getArcNetwork(),
+  payment = getArcPaymentRequirement(network)
 ): Promise<ClientArcVerifyResult> {
   if (!isHash(txHash)) {
     return { ok: false, error: "Invalid Arc transaction hash." };
@@ -378,13 +397,24 @@ export async function verifyClientArcReceipt(
       decoded.binding.sha256.toLowerCase() ===
         expectedBinding.sha256.toLowerCase() &&
       decoded.binding.walrusBlobId === expectedBinding.walrusBlobId &&
-      decoded.binding.morseEntryId === expectedBinding.morseEntryId;
+      decoded.binding.morseEntryId === expectedBinding.morseEntryId &&
+      decoded.binding.signature === expectedBinding.signature;
 
     if (!matches) {
       return {
         ok: false,
         error:
           "Arc transaction calldata does not match the prepared Walrus/SHA-256 seal.",
+      };
+    }
+
+    if (tx.value < payment.minValue) {
+      return { ok: false, error: "Arc transaction did not pay the receipt fee." };
+    }
+    if (payment.to && tx.to?.toLowerCase() !== payment.to.toLowerCase()) {
+      return {
+        ok: false,
+        error: "Arc transaction paid the wrong recipient.",
       };
     }
 

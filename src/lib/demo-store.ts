@@ -1,7 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getArcChainId, getArcExplorerTxUrl, getArcNetwork } from "./arc";
+import {
+  getArcChainId,
+  getArcExplorerTxUrl,
+  getArcNetwork,
+  getSimulatedArcTxHash,
+} from "./arc";
 import {
   canonicalJson,
   computePayloadSha256,
@@ -66,11 +71,7 @@ function createSampleReceipt(
   const morseEntryId = `demo_morse_${sha256.slice(20, 40)}`;
   const binding = { sha256, walrusBlobId, morseEntryId };
   const calldataMemo = formatCalldataMemo(binding);
-  const hashSeed =
-    arcNetwork === "mainnet"
-      ? `arc-demo:mainnet:${calldataMemo}`
-      : `arc-demo:${calldataMemo}`;
-  const arcTxHash = `0x${sha256Hex(hashSeed)}`;
+  const arcTxHash = getSimulatedArcTxHash(calldataMemo, arcNetwork);
   const arcExplorerUrl = getArcExplorerTxUrl(arcTxHash, arcNetwork);
 
   const arcLinkPayload: MorseArcLinkPayload = {

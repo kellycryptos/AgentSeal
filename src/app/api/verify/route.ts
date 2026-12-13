@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { SealFinalizeSchema } from "@/lib/seal-service";
 import { verifySealReference } from "@/lib/verify";
 
 export const maxDuration = 60;
@@ -13,6 +14,15 @@ const VerifyRequestSchema = z.object({
     .max(256, "Reference is too long"),
   tamperedAnswer: z.string().max(32000).optional(),
   network: z.enum(["testnet", "mainnet"]).optional(),
+  simulatedReceipt: z
+    .object({
+      arcTxHash: z.string().max(80),
+      arcNetwork: z.enum(["testnet", "mainnet"]),
+      calldataHex: z.string().max(2000),
+      morseRevision2BlobId: z.string().max(200),
+      payload: SealFinalizeSchema.shape.payload,
+    })
+    .optional(),
 });
 
 export async function POST(req: Request) {
@@ -33,7 +43,8 @@ export async function POST(req: Request) {
     const result = await verifySealReference(
       parsed.data.query,
       parsed.data.tamperedAnswer,
-      parsed.data.network
+      parsed.data.network,
+      parsed.data.simulatedReceipt
     );
     return NextResponse.json(result, { status: 200 });
   } catch (err) {

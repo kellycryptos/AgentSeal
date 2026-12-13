@@ -54,13 +54,13 @@ const HOW_IT_WORKS_STEPS = [
   {
     step: "02",
     title: "Store on Walrus",
-    description: "Seal the canonical payload on Walrus for immutable storage.",
+    description: "Store the canonical payload on Walrus for public retrieval.",
     icon: Database,
   },
   {
     step: "03",
     title: "Receipt on Arc",
-    description: "Issue a USDC receipt on Arc with the SHA-256 fingerprint.",
+    description: "Issue a signed USDC receipt on Arc with the SHA-256 fingerprint.",
     icon: ReceiptText,
   },
   {
@@ -496,8 +496,8 @@ export function AgentSealLanding({
 
           <p className="mx-auto mt-5 max-w-xl text-sm leading-relaxed text-zinc-400 sm:text-base">
             AgentSeal makes AI outputs verifiable by cryptographically sealing
-            each run, storing immutable evidence on Walrus, and issuing
-            tamper-proof receipts on Arc.
+            each run, storing the evidence on Walrus, and issuing
+            tamper-evident receipts on Arc.
           </p>
 
           {/* Primary & Secondary CTAs */}
@@ -587,7 +587,7 @@ export function AgentSealLanding({
               <div className="mt-3 flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
                   <CheckCircle2 className="h-3 w-3" />
-                  VERIFIED RUN #{activeSampleReceipt.arcChainId}
+                  SAMPLE RUN · SIMULATED
                 </span>
                 <span className="font-mono text-[10px] text-zinc-500">
                   canonicalJson
@@ -613,7 +613,7 @@ export function AgentSealLanding({
                   Walrus Storage
                 </div>
                 <span className="mt-0.5 font-mono text-[10px] text-zinc-400">
-                  Immutable Blob
+                  Content-Addressed
                 </span>
               </div>
 
@@ -634,10 +634,10 @@ export function AgentSealLanding({
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-semibold tracking-tight text-zinc-100">
-                    Tamper-Proof Receipt
+                    Sample Receipt
                   </div>
                   <div className="font-mono text-[10px] text-zinc-400">
-                    {activeConfig.arcChainName} On-Chain Receipt
+                    {activeConfig.arcChainName} format · not on-chain
                   </div>
                 </div>
                 <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/25 bg-blue-500/15">
@@ -648,35 +648,23 @@ export function AgentSealLanding({
               <div className="space-y-1.5 rounded-lg border border-white/[0.07] bg-[#07080d] p-3 font-mono text-[11px]">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-zinc-500">Arc Tx</span>
-                  <a
-                    href={activeSampleReceipt.arcExplorerUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-zinc-200 hover:text-blue-300 hover:underline"
-                  >
+                  <span className="text-zinc-200">
                     {truncateMiddle(activeSampleReceipt.arcTxHash, 8, 6)}
-                    <ExternalLink className="h-2.5 w-2.5 text-zinc-500" />
-                  </a>
+                  </span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-zinc-500">Walrus ID</span>
-                  <a
-                    href={activeSampleReceipt.walrusUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-zinc-200 hover:text-blue-300 hover:underline"
-                  >
+                  <span className="text-zinc-200">
                     {truncateMiddle(activeSampleReceipt.walrusBlobId, 10, 6)}
-                    <ExternalLink className="h-2.5 w-2.5 text-zinc-500" />
-                  </a>
+                  </span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-zinc-500">Status</span>
                   <span className="inline-flex items-center gap-1.5 text-emerald-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                     {cardVerifyResult?.verified
-                      ? "Verified on Arc"
-                      : "Cryptographically Sealed"}
+                      ? "Sample hash matches"
+                      : "Simulated sample"}
                   </span>
                 </div>
               </div>
@@ -699,12 +687,12 @@ export function AgentSealLanding({
                 ) : cardVerifyResult?.verified ? (
                   <>
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    Receipt Verified · Hash Matches
+                    Sample Checked · Hash Matches
                   </>
                 ) : (
                   <>
                     <ShieldCheck className="h-3.5 w-3.5 text-blue-400" />
-                    Verify Receipt
+                    Check Sample Hash
                   </>
                 )}
               </button>

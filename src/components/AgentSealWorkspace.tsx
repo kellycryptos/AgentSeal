@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -111,6 +111,38 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   );
 }
 
+function ReceiptLink({
+  href,
+  value,
+  simulated,
+}: {
+  href: string;
+  value: string;
+  simulated: boolean;
+}) {
+  if (simulated) {
+    return (
+      <span
+        title="Simulated: this does not exist on any chain"
+        className="min-w-0 truncate font-mono text-zinc-400"
+      >
+        {truncateMiddle(value, 8, 6)} · simulated
+      </span>
+    );
+  }
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex min-w-0 items-center gap-1 truncate font-mono text-zinc-200 hover:underline"
+    >
+      <span className="truncate">{truncateMiddle(value, 8, 6)}</span>
+      <ExternalLink className="h-3 w-3 shrink-0 text-zinc-400" />
+    </a>
+  );
+}
+
 function LayerPill({ label, mode }: { label: string; mode: ExecutionMode }) {
   const isLive = mode === "live";
   return (
@@ -195,6 +227,8 @@ export function AgentSealWorkspace({
   const [activeSealStep, setActiveSealStep] = useState<number>(-1);
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const verifyRun = useRef(0);
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -295,6 +329,9 @@ export function AgentSealWorkspace({
         morse: prepared.morse,
         arcTxHash,
         warnings: prepared.warnings,
+        signature: prepared.signature,
+        issuedAt: prepared.issuedAt,
+        ticket: prepared.ticket,
       }),
     });
     const finData = await finRes.json();
@@ -345,7 +382,9 @@ export function AgentSealWorkspace({
 
   async function executeVerify(targetQuery: string, tamperedAnswer?: string) {
     const trimmed = targetQuery.trim();
-    if (!trimmed || isVerifying) return;
+    if (!trimmed) return;
+    // Only the newest request may set the result, so fast typing is not lost.
+    const run = ++verifyRun.current;
     setIsVerifying(true);
     setErrorMessage(null);
 
@@ -353,13 +392,25 @@ export function AgentSealWorkspace({
       const res = await fetch("/api/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          tamperedAnswer !== undefined
-            ? { query: trimmed, tamperedAnswer, network: activeNetwork }
-            : { query: trimmed, network: activeNetwork }
-        ),
+        body: JSON.stringify({
+          query: trimmed,
+          network: activeNetwork,
+          ...(tamperedAnswer !== undefined ? { tamperedAnswer } : {}),
+          ...(receipt.arcMode === "demo" && trimmed === receipt.arcTxHash
+            ? {
+                simulatedReceipt: {
+                  arcTxHash: receipt.arcTxHash,
+                  arcNetwork: receipt.arcNetwork,
+                  calldataHex: receipt.calldataHex,
+                  morseRevision2BlobId: receipt.morseRevision2BlobId,
+                  payload: receipt.payload,
+                },
+              }
+            : {}),
+        }),
       });
       const data = await res.json();
+      if (run !== verifyRun.current) return;
       if (!res.ok) {
         setErrorMessage(data?.error || "Verification request failed.");
         return;
@@ -368,7 +419,7 @@ export function AgentSealWorkspace({
     } catch {
       setErrorMessage("Network error while verifying seal.");
     } finally {
-      setIsVerifying(false);
+      if (run === verifyRun.current) setIsVerifying(false);
     }
   }
 
@@ -402,8 +453,10 @@ export function AgentSealWorkspace({
     setTamperDraft(null);
   }
 
-  const isTampered = verifyResult !== null && !verifyResult.verified;
-  const isVerified = verifyResult !== null && verifyResult.verified;
+  const isTampered = verifyResult?.status === "tampered";
+  const isVerified = verifyResult?.verified === true;
+  const isUnverified =
+    verifyResult !== null && !isTampered && !isVerified;
   const receiptExplorerUrl = getArcExplorerTxUrlForNetwork(
     receipt.arcTxHash,
     receipt.arcNetwork,
@@ -601,15 +654,26 @@ export function AgentSealWorkspace({
                 <LockOpen className="h-3 w-3" />
                 Hash Mismatch · Tampered
               </span>
+            ) : isUnverified ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/15 px-2.5 py-0.5 text-amber-300">
+                <AlertTriangle className="h-3 w-3" />
+                Not Verified
+              </span>
             ) : isVerified ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-0.5 text-emerald-300">
                 <Lock className="h-3 w-3" />
-                2-Way Proof Verified
+                {verifyResult?.simulated
+                  ? "Simulated Proof Verified"
+                  : verifyResult?.bidirectionalLock
+                    ? "2-Way Proof Verified"
+                    : "Verified · No Back-Link"}
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-zinc-300">
                 <ArrowLeftRight className="h-3 w-3 text-emerald-400" />
-                Walrus ⇄ Arc Locked
+                {receipt.arcMode === "demo"
+                  ? "Simulated Seal"
+                  : "Walrus ⇄ Arc Sealed"}
               </span>
             )}
           </div>
@@ -903,7 +967,7 @@ export function AgentSealWorkspace({
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="min-w-0">
                     <div className="text-[11px] text-zinc-400">Arc Tx Hash</div>
-                    {verifyResult.arcTxHash ? (
+                    {verifyResult.arcTxHash && !verifyResult.simulated ? (
                       <a
                         href={verifyResult.arcExplorerUrl}
                         target="_blank"
@@ -915,7 +979,9 @@ export function AgentSealWorkspace({
                       </a>
                     ) : (
                       <div className="mt-0.5 font-mono text-xs text-zinc-400">
-                        —
+                        {verifyResult.arcTxHash
+                          ? `${truncateMiddle(verifyResult.arcTxHash, 8, 6)} (simulated)`
+                          : "—"}
                       </div>
                     )}
                   </div>
@@ -935,14 +1001,21 @@ export function AgentSealWorkspace({
                     {verifyResult.verified ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-300">
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        VERIFIED
+                        {verifyResult.simulated
+                          ? "VERIFIED · SIMULATED"
+                          : "VERIFIED"}
                       </span>
-                    ) : (
+                    ) : verifyResult.status === "tampered" ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/15 px-2.5 py-1 text-xs font-semibold text-red-300">
                         <ShieldAlert className="h-3.5 w-3.5" />
+                        TAMPERED
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-300">
+                        <AlertTriangle className="h-3.5 w-3.5" />
                         {verifyResult.status === "not_found"
                           ? "NOT FOUND"
-                          : "TAMPERED"}
+                          : "NOT VERIFIED"}
                       </span>
                     )}
                   </div>
@@ -970,6 +1043,22 @@ export function AgentSealWorkspace({
                         }`}
                       >
                         {truncateMiddle(verifyResult.recomputedSha256, 12, 10)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="shrink-0 text-zinc-400">Issuer</span>
+                      <span
+                        className={
+                          verifyResult.signerVerified
+                            ? "text-emerald-300"
+                            : "text-zinc-400"
+                        }
+                      >
+                        {verifyResult.signer
+                          ? `AgentSeal ${truncateMiddle(verifyResult.signer, 6, 4)}`
+                          : verifyResult.simulated
+                            ? "Simulated"
+                            : "Not trusted"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -1027,7 +1116,13 @@ export function AgentSealWorkspace({
                         </button>
                       )}
                       {verifyResult.reason && !verifyResult.verified && (
-                        <span className="text-[11px] leading-snug text-red-300/90">
+                        <span
+                          className={`text-[11px] leading-snug ${
+                            verifyResult.status === "tampered"
+                              ? "text-red-300/90"
+                              : "text-amber-300/90"
+                          }`}
+                        >
                           {verifyResult.reason}
                         </span>
                       )}
@@ -1218,17 +1313,11 @@ export function AgentSealWorkspace({
               <div className="flex min-w-0 items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
                 <span className="shrink-0 text-zinc-400">Arc Tx</span>
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <a
+                  <ReceiptLink
                     href={receiptExplorerUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex min-w-0 items-center gap-1 truncate font-mono text-zinc-200 hover:underline"
-                  >
-                    <span className="truncate">
-                      {truncateMiddle(receipt.arcTxHash, 8, 6)}
-                    </span>
-                    <ExternalLink className="h-3 w-3 shrink-0 text-zinc-400" />
-                  </a>
+                    value={receipt.arcTxHash}
+                    simulated={receipt.arcMode === "demo"}
+                  />
                   <CopyButton value={receipt.arcTxHash} label="Arc Tx" />
                 </div>
               </div>
@@ -1236,17 +1325,11 @@ export function AgentSealWorkspace({
               <div className="flex min-w-0 items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
                 <span className="shrink-0 text-zinc-400">Walrus v1</span>
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <a
+                  <ReceiptLink
                     href={receipt.walrusUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex min-w-0 items-center gap-1 truncate font-mono text-zinc-200 hover:underline"
-                  >
-                    <span className="truncate">
-                      {truncateMiddle(receipt.walrusBlobId, 8, 6)}
-                    </span>
-                    <ExternalLink className="h-3 w-3 shrink-0 text-zinc-400" />
-                  </a>
+                    value={receipt.walrusBlobId}
+                    simulated={receipt.morseMode === "demo"}
+                  />
                   <CopyButton value={receipt.walrusBlobId} label="Walrus v1" />
                 </div>
               </div>
@@ -1267,17 +1350,11 @@ export function AgentSealWorkspace({
               <div className="flex min-w-0 items-center justify-between gap-2 bg-[#090a0d] px-3 py-2">
                 <span className="shrink-0 text-zinc-400">Morse Rev #2</span>
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <a
+                  <ReceiptLink
                     href={receipt.morseRevision2Url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex min-w-0 items-center gap-1 truncate font-mono text-emerald-300 hover:underline"
-                  >
-                    <span className="truncate">
-                      {truncateMiddle(receipt.morseRevision2BlobId, 8, 6)}
-                    </span>
-                    <ExternalLink className="h-3 w-3 shrink-0 text-emerald-400/80" />
-                  </a>
+                    value={receipt.morseRevision2BlobId}
+                    simulated={receipt.morseRevision2BlobId.startsWith("demo_")}
+                  />
                   <CopyButton
                     value={receipt.morseRevision2BlobId}
                     label="Morse Rev #2"
