@@ -4,15 +4,18 @@ import {
   type ArcReceiptResult,
   buildClientArcTxRequest,
   getArcNetwork,
+  hasArcLiveKey,
 } from "./arc";
 import { computePayloadSha256 } from "./crypto";
 import { saveReceiptToStore } from "./demo-store";
 import {
   appendArcLinkRevision,
   getMorseNetwork,
+  hasMorseLiveKey,
   type MorseStoreResult,
   storePayloadOnMorse,
 } from "./morse";
+import { createPrepareToken } from "./signing";
 import type {
   ChainNetwork,
   ExecutionMode,
@@ -22,6 +25,15 @@ import type {
   SealPayload,
   SealReceipt,
 } from "./types";
+
+export function hasLiveServerKeys(network: ChainNetwork = getArcNetwork()): boolean {
+  const hasLlm = Boolean(
+    process.env.GEMINI_API_KEY?.trim() ||
+      process.env.OPENAI_API_KEY?.trim() ||
+      process.env.GROQ_API_KEY?.trim()
+  );
+  return hasLlm || hasMorseLiveKey(network) || hasArcLiveKey(network);
+}
 
 export const SealPromptSchema = z.object({
   prompt: z
@@ -34,8 +46,9 @@ export const SealPromptSchema = z.object({
 });
 
 export const SealFinalizeSchema = z.object({
+  prepareToken: z.string().min(10, "Missing prepare attestation token").max(8192),
   network: z.enum(["testnet", "mainnet"]).optional(),
-  llmMode: z.enum(["live", "demo"]),
+  llmMode: z.enum(["live", "demo"]).optional(),
   payload: z.object({
     version: z.literal("agentseal.v1"),
     prompt: z.string().min(1).max(8000),
@@ -47,18 +60,21 @@ export const SealFinalizeSchema = z.object({
       timestamp: z.string().min(1),
       presetId: z.string().optional(),
       promptHash: z.string().min(1),
+      serverSignature: z.string().min(1),
     }),
   }),
-  morse: z.object({
-    mode: z.enum(["live", "demo"]),
-    network: z.enum(["testnet", "mainnet"]),
-    morseEntryId: z.string().min(1),
-    walrusBlobId: z.string().min(1),
-    walrusUrl: z.string().min(1),
-    numericEntryId: z.number().int().nonnegative().optional(),
-    publicationId: z.string().optional(),
-    publisherCapId: z.string().optional(),
-  }),
+  morse: z
+    .object({
+      mode: z.enum(["live", "demo"]),
+      network: z.enum(["testnet", "mainnet"]),
+      morseEntryId: z.string().min(1),
+      walrusBlobId: z.string().min(1),
+      walrusUrl: z.string().min(1),
+      numericEntryId: z.number().int().nonnegative().optional(),
+      publicationId: z.string().optional(),
+      publisherCapId: z.string().optional(),
+    })
+    .optional(),
   arcTxHash: z
     .string()
     .trim()
@@ -68,30 +84,38 @@ export const SealFinalizeSchema = z.object({
 
 /**
  * Steps 1 & 2: executes the agent prompt, hashes the canonical payload,
- * publishes v1 to Walrus via Morse, and returns the Arc calldata tx request.
+ * publishes v1 to Walrus via Morse, and returns the Arc calldata tx request
+ * along with a server-signed prepareToken.
  */
 export async function prepareSealRun(
   prompt: string,
   presetId?: string,
-  network?: ChainNetwork
+  network?: ChainNetwork,
+  options?: { simulateOnly?: boolean; requireLiveForWallet?: boolean }
 ): Promise<PreparedSealResponse> {
   const warnings: string[] = [];
+  const normalizedPrompt = prompt.trim();
   const arcNetwork = network ?? getArcNetwork();
   const morseNetwork = network ?? getMorseNetwork();
 
-  const agentResult = await runAgentPrompt(prompt, presetId);
+  const agentResult = await runAgentPrompt(normalizedPrompt, presetId, {
+    simulateOnly: options?.simulateOnly,
+  });
   if (agentResult.warning) warnings.push(agentResult.warning);
 
   const payload: SealPayload = {
     version: "agentseal.v1",
-    prompt,
+    prompt: normalizedPrompt,
     answer: agentResult.output.answer,
     reasoning: agentResult.output.reasoning,
     metadata: agentResult.output.metadata,
   };
   const sha256 = computePayloadSha256(payload);
 
-  const morseResult = await storePayloadOnMorse(payload, sha256, morseNetwork);
+  const morseResult = await storePayloadOnMorse(payload, sha256, morseNetwork, {
+    simulateOnly: options?.simulateOnly,
+    allowDemoFallback: !options?.requireLiveForWallet,
+  });
   if (morseResult.warning) warnings.push(morseResult.warning);
 
   const morse: PreparedMorseMeta = {
@@ -120,6 +144,28 @@ export async function prepareSealRun(
     arcNetwork
   );
 
+  if (options?.requireLiveForWallet) {
+    if (morse.mode !== "live") {
+      throw new Error(
+        "Live Morse/Walrus storage is unavailable; cannot prepare a paid wallet seal."
+      );
+    }
+    if (!arcTxRequest.to) {
+      throw new Error(
+        "Arc recipient address is not configured on the server; cannot prepare a paid wallet seal."
+      );
+    }
+  }
+
+  const prepareToken = createPrepareToken({
+    network: arcNetwork,
+    llmMode: agentResult.mode,
+    sha256,
+    arcTo: arcTxRequest.to,
+    arcAmountUsdc: arcTxRequest.amountUsdc,
+    morse,
+  });
+
   return {
     llmMode: agentResult.mode,
     morseMode: morse.mode,
@@ -127,6 +173,7 @@ export async function prepareSealRun(
     payload,
     morse,
     arcTxRequest,
+    prepareToken,
     ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
@@ -197,6 +244,7 @@ export async function finalizeSealRun(params: {
     morseRevision2Id: rev2Result.revisionId,
     morseRevision2BlobId: rev2Result.blobId,
     morseRevision2Url: rev2Result.url,
+    morseRevision2Status: rev2Result.failed ? "failed" : rev2Result.mode,
     ...(rev2Result.digest ? { morseRevision2Digest: rev2Result.digest } : {}),
     arcLinkPayload,
     payload,

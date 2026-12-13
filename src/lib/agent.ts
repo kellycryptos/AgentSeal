@@ -1,6 +1,7 @@
-import type { AgentOutput, ExecutionMode } from "./types";
+import type { AgentOutput, ExecutionMode, SealPayload } from "./types";
 import { PROMPT_PRESETS } from "./presets";
 import { sha256Hex } from "./crypto";
+import { signSealPayload } from "./signing";
 
 export const AGENT_SYSTEM_PROMPT = `You are AgentSeal, a high-precision analytical agent whose outputs are cryptographically sealed on-chain.
 Return ONLY valid JSON with exactly two top-level string keys:
@@ -278,13 +279,52 @@ function runDemoAgent(prompt: string, presetId?: string): {
   };
 }
 
+function stampAgentOutput(
+  prompt: string,
+  answer: string,
+  reasoning: string,
+  metadata: AgentOutput["metadata"]
+): AgentOutput {
+  const payload: SealPayload = {
+    version: "agentseal.v1",
+    prompt,
+    answer,
+    reasoning,
+    metadata,
+  };
+  const serverSignature = signSealPayload(payload);
+  return {
+    answer,
+    reasoning,
+    metadata: {
+      ...metadata,
+      serverSignature,
+    },
+  };
+}
+
 export async function runAgentPrompt(
   prompt: string,
-  presetId?: string
+  presetId?: string,
+  options?: { simulateOnly?: boolean }
 ): Promise<{ output: AgentOutput; mode: ExecutionMode; warning?: string }> {
   const normalizedPrompt = prompt.trim();
   const promptHash = sha256Hex(normalizedPrompt);
   const timestamp = new Date().toISOString();
+
+  if (options?.simulateOnly) {
+    const demo = runDemoAgent(normalizedPrompt, presetId);
+    return {
+      mode: "demo",
+      output: stampAgentOutput(normalizedPrompt, demo.answer, demo.reasoning, {
+        model: demo.model,
+        provider: demo.provider,
+        timestamp,
+        presetId,
+        promptHash,
+      }),
+    };
+  }
 
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
@@ -297,34 +337,36 @@ export async function runAgentPrompt(
       const result = await callGemini(normalizedPrompt, geminiKey, model);
       return {
         mode: "live",
-        output: {
-          answer: result.answer,
-          reasoning: result.reasoning,
-          metadata: {
+        output: stampAgentOutput(
+          normalizedPrompt,
+          result.answer,
+          result.reasoning,
+          {
             model: result.model,
             provider: "gemini",
             timestamp,
             presetId,
             promptHash,
-          },
-        },
+          }
+        ),
       };
     } catch (err) {
       const demo = runDemoAgent(normalizedPrompt, presetId);
       return {
         mode: "demo",
         warning: `Gemini call failed (${err instanceof Error ? err.message : "error"}); used Demo Mode fallback.`,
-        output: {
-          answer: demo.answer,
-          reasoning: demo.reasoning,
-          metadata: {
+        output: stampAgentOutput(
+          normalizedPrompt,
+          demo.answer,
+          demo.reasoning,
+          {
             model: demo.model,
             provider: demo.provider,
             timestamp,
             presetId,
             promptHash,
-          },
-        },
+          }
+        ),
       };
     }
   }
@@ -340,34 +382,36 @@ export async function runAgentPrompt(
       );
       return {
         mode: "live",
-        output: {
-          answer: result.answer,
-          reasoning: result.reasoning,
-          metadata: {
+        output: stampAgentOutput(
+          normalizedPrompt,
+          result.answer,
+          result.reasoning,
+          {
             model: result.model,
             provider: "openai",
             timestamp,
             presetId,
             promptHash,
-          },
-        },
+          }
+        ),
       };
     } catch (err) {
       const demo = runDemoAgent(normalizedPrompt, presetId);
       return {
         mode: "demo",
         warning: `OpenAI call failed (${err instanceof Error ? err.message : "error"}); used Demo Mode fallback.`,
-        output: {
-          answer: demo.answer,
-          reasoning: demo.reasoning,
-          metadata: {
+        output: stampAgentOutput(
+          normalizedPrompt,
+          demo.answer,
+          demo.reasoning,
+          {
             model: demo.model,
             provider: demo.provider,
             timestamp,
             presetId,
             promptHash,
-          },
-        },
+          }
+        ),
       };
     }
   }
@@ -383,34 +427,36 @@ export async function runAgentPrompt(
       );
       return {
         mode: "live",
-        output: {
-          answer: result.answer,
-          reasoning: result.reasoning,
-          metadata: {
+        output: stampAgentOutput(
+          normalizedPrompt,
+          result.answer,
+          result.reasoning,
+          {
             model: result.model,
             provider: "groq",
             timestamp,
             presetId,
             promptHash,
-          },
-        },
+          }
+        ),
       };
     } catch (err) {
       const demo = runDemoAgent(normalizedPrompt, presetId);
       return {
         mode: "demo",
         warning: `Groq call failed (${err instanceof Error ? err.message : "error"}); used Demo Mode fallback.`,
-        output: {
-          answer: demo.answer,
-          reasoning: demo.reasoning,
-          metadata: {
+        output: stampAgentOutput(
+          normalizedPrompt,
+          demo.answer,
+          demo.reasoning,
+          {
             model: demo.model,
             provider: demo.provider,
             timestamp,
             presetId,
             promptHash,
-          },
-        },
+          }
+        ),
       };
     }
   }
@@ -418,16 +464,12 @@ export async function runAgentPrompt(
   const demo = runDemoAgent(normalizedPrompt, presetId);
   return {
     mode: "demo",
-    output: {
-      answer: demo.answer,
-      reasoning: demo.reasoning,
-      metadata: {
-        model: demo.model,
-        provider: demo.provider,
-        timestamp,
-        presetId,
-        promptHash,
-      },
-    },
+    output: stampAgentOutput(normalizedPrompt, demo.answer, demo.reasoning, {
+      model: demo.model,
+      provider: demo.provider,
+      timestamp,
+      presetId,
+      promptHash,
+    }),
   };
 }

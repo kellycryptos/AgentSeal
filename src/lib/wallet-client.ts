@@ -246,12 +246,18 @@ export async function sendArcSealTransaction(
       );
     }
 
+    if (!txRequest.to) {
+      throw new Error(
+        "Missing Arc recipient address on server; cannot submit wallet payment."
+      );
+    }
+
     const txHash = await provider.request({
       method: "eth_sendTransaction",
       params: [
         {
           from: fromAddress,
-          to: txRequest.to ?? fromAddress,
+          to: txRequest.to,
           value: txRequest.valueHex,
           data: txRequest.data,
         },

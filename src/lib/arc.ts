@@ -126,6 +126,30 @@ export interface ArcReceiptResult {
   warning?: string;
 }
 
+export class ArcSettlementError extends Error {
+  readonly network: ChainNetwork;
+  readonly arcTxHash?: string;
+  readonly arcExplorerUrl?: string;
+  readonly timedOut: boolean;
+
+  constructor(
+    message: string,
+    opts: {
+      network: ChainNetwork;
+      arcTxHash?: string;
+      arcExplorerUrl?: string;
+      timedOut?: boolean;
+    }
+  ) {
+    super(message);
+    this.name = "ArcSettlementError";
+    this.network = opts.network;
+    this.arcTxHash = opts.arcTxHash;
+    this.arcExplorerUrl = opts.arcExplorerUrl;
+    this.timedOut = Boolean(opts.timedOut);
+  }
+}
+
 function normalizePrivateKey(raw: string): `0x${string}` {
   const trimmed = raw.trim();
   return (trimmed.startsWith("0x") ? trimmed : `0x${trimmed}`) as `0x${string}`;
@@ -139,6 +163,10 @@ function getArcPrivateKey(network = getArcNetwork()): string | undefined {
     "ARC_PRIVATE_KEY",
     true
   );
+}
+
+export function hasArcLiveKey(network = getArcNetwork()): boolean {
+  return Boolean(getArcPrivateKey(network));
 }
 
 function getArcRecipientAddress(
@@ -165,18 +193,32 @@ function getArcRecipientAddress(
   return null;
 }
 
+export function hasArcRecipient(network = getArcNetwork()): boolean {
+  return Boolean(getArcRecipientAddress(network));
+}
+
 export function getArcReceiptUsdcAmount(
   network = getArcNetwork()
 ): string {
-  return (
+  const configured =
     pickArcEnv(
       network,
       "ARC_TESTNET_RECEIPT_USDC",
       "ARC_MAINNET_RECEIPT_USDC",
       "ARC_RECEIPT_USDC",
       true
-    ) || DEFAULT_NETWORK_CONFIGS[network].receiptUsdc
-  );
+    ) || DEFAULT_NETWORK_CONFIGS[network].receiptUsdc;
+  const maxAllowed =
+    process.env.AGENTSEAL_MAX_ARC_RECEIPT_USDC?.trim() || "0.01";
+  try {
+    const valWei = parseUnits(configured, 18);
+    const maxWei = parseUnits(maxAllowed, 18);
+    if (valWei <= BigInt(0)) return DEFAULT_NETWORK_CONFIGS[network].receiptUsdc;
+    if (valWei > maxWei) return maxAllowed;
+    return configured;
+  } catch {
+    return DEFAULT_NETWORK_CONFIGS[network].receiptUsdc;
+  }
 }
 
 /** Builds the EVM transaction request parameters for client-wallet Arc USDC settlement. */
@@ -203,12 +245,13 @@ export function buildClientArcTxRequest(
 
 export async function sendArcReceipt(
   binding: CalldataBinding,
-  network = getArcNetwork()
+  network = getArcNetwork(),
+  options?: { simulateOnly?: boolean }
 ): Promise<ArcReceiptResult> {
   const chainId = getArcChainId(network);
   const calldataMemo = formatCalldataMemo(binding);
   const calldataHex = encodeCalldataHex(binding);
-  const rawKey = getArcPrivateKey(network);
+  const rawKey = options?.simulateOnly ? undefined : getArcPrivateKey(network);
 
   if (!rawKey) {
     const hashSeed =
@@ -227,69 +270,87 @@ export async function sendArcReceipt(
     };
   }
 
+  const rpcUrl = getArcRpcUrl(network);
+  const chain = createArcChain(network);
+  const account = privateKeyToAccount(normalizePrivateKey(rawKey));
+  const recipient = getArcRecipientAddress(network) ?? account.address;
+  const usdcAmount = getArcReceiptUsdcAmount(network);
+
+  const publicClient = createPublicClient({
+    chain,
+    transport: http(rpcUrl, { timeout: 15_000 }),
+  });
+  const walletClient = createWalletClient({
+    account,
+    chain,
+    transport: http(rpcUrl, { timeout: 15_000 }),
+  });
+
+  let submittedHash: `0x${string}`;
   try {
-    const rpcUrl = getArcRpcUrl(network);
-    const chain = createArcChain(network);
-    const account = privateKeyToAccount(normalizePrivateKey(rawKey));
-    const recipient = getArcRecipientAddress(network) ?? account.address;
-    const usdcAmount = getArcReceiptUsdcAmount(network);
-
-    const publicClient = createPublicClient({
-      chain,
-      transport: http(rpcUrl, { timeout: 15_000 }),
-    });
-    const walletClient = createWalletClient({
-      account,
-      chain,
-      transport: http(rpcUrl, { timeout: 15_000 }),
-    });
-
-    const hash = await walletClient.sendTransaction({
+    submittedHash = await walletClient.sendTransaction({
       to: recipient,
       value: parseUnits(usdcAmount, 18),
       data: calldataHex,
     });
+  } catch (err) {
+    throw new ArcSettlementError(
+      `Arc ${network} transaction submission failed (${err instanceof Error ? err.message : "error"}).`,
+      { network }
+    );
+  }
 
-    await publicClient.waitForTransactionReceipt({
-      hash,
+  const explorerUrl = getArcExplorerTxUrl(submittedHash, network);
+  let txReceipt;
+  try {
+    txReceipt = await publicClient.waitForTransactionReceipt({
+      hash: submittedHash,
       timeout: 30_000,
     });
-
-    return {
-      mode: "live",
-      network,
-      arcTxHash: hash,
-      arcExplorerUrl: getArcExplorerTxUrl(hash, network),
-      arcChainId: chainId,
-      calldataHex,
-      calldataMemo,
-    };
   } catch (err) {
-    const hashSeed =
-      network === "mainnet"
-        ? `arc-demo:mainnet:${calldataMemo}`
-        : `arc-demo:${calldataMemo}`;
-    const simulatedHash = `0x${sha256Hex(hashSeed)}`;
-    return {
-      mode: "demo",
-      network,
-      arcTxHash: simulatedHash,
-      arcExplorerUrl: getArcExplorerTxUrl(simulatedHash, network),
-      arcChainId: chainId,
-      calldataHex,
-      calldataMemo,
-      warning: `Arc ${network} settlement failed (${err instanceof Error ? err.message : "error"}); used Demo Mode receipt.`,
-    };
+    throw new ArcSettlementError(
+      `Arc ${network} transaction broadcast (${submittedHash}) timed out awaiting confirmation (${err instanceof Error ? err.message : "RPC timeout"}).`,
+      {
+        network,
+        arcTxHash: submittedHash,
+        arcExplorerUrl: explorerUrl,
+        timedOut: true,
+      }
+    );
   }
+
+  if (txReceipt.status !== "success") {
+    throw new ArcSettlementError(
+      `Arc ${network} transaction reverted (${submittedHash}).`,
+      {
+        network,
+        arcTxHash: submittedHash,
+        arcExplorerUrl: explorerUrl,
+        timedOut: false,
+      }
+    );
+  }
+
+  return {
+    mode: "live",
+    network,
+    arcTxHash: submittedHash,
+    arcExplorerUrl: explorerUrl,
+    arcChainId: chainId,
+    calldataHex,
+    calldataMemo,
+  };
 }
 
 export interface OnChainArcLookup {
   arcTxHash: string;
   network: ChainNetwork;
+  chainId: number;
   memo: string;
   binding: CalldataBinding;
   from: string;
   to: string | null;
+  value: bigint;
 }
 
 export async function fetchOnChainArcBinding(
@@ -299,6 +360,7 @@ export async function fetchOnChainArcBinding(
   if (!isHash(txHash)) return null;
 
   try {
+    const expectedChainId = getArcChainId(network);
     const rpcUrl = getArcRpcUrl(network);
     const chain = createArcChain(network);
     const publicClient = createPublicClient({
@@ -306,11 +368,16 @@ export async function fetchOnChainArcBinding(
       transport: http(rpcUrl, { timeout: 10_000 }),
     });
 
-    const [tx, txReceipt] = await Promise.all([
+    const [rpcChainId, tx, txReceipt] = await Promise.all([
+      publicClient.getChainId().catch(() => null),
       publicClient.getTransaction({ hash: txHash }),
       publicClient.getTransactionReceipt({ hash: txHash }).catch(() => null),
     ]);
+    if (rpcChainId !== null && rpcChainId !== expectedChainId) return null;
     if (!tx || !tx.input || txReceipt?.status !== "success") return null;
+    if (tx.chainId !== undefined && Number(tx.chainId) !== expectedChainId) {
+      return null;
+    }
 
     const decoded = decodeCalldataHex(tx.input);
     if (!decoded) return null;
@@ -318,10 +385,12 @@ export async function fetchOnChainArcBinding(
     return {
       arcTxHash: tx.hash,
       network,
+      chainId: expectedChainId,
       memo: decoded.memo,
       binding: decoded.binding,
       from: tx.from,
       to: tx.to,
+      value: tx.value,
     };
   } catch {
     return null;
@@ -332,14 +401,21 @@ export type ClientArcVerifyResult =
   | { ok: true; result: ArcReceiptResult }
   | { ok: false; error: string };
 
+export interface VerifyClientArcOptions {
+  expectedRecipient?: string | null;
+  minAmountUsdc?: string;
+}
+
 /**
- * Waits for a user-signed Arc transaction and verifies that it succeeded
- * and committed the expected SHA-256 + Walrus + Morse binding in calldata.
+ * Waits for a user-signed Arc transaction and verifies that it succeeded,
+ * ran on the expected Arc chain, paid the required USDC amount to the expected
+ * recipient, and committed the expected SHA-256 + Walrus + Morse binding in calldata.
  */
 export async function verifyClientArcReceipt(
   txHash: string,
   expectedBinding: CalldataBinding,
-  network = getArcNetwork()
+  network = getArcNetwork(),
+  options?: VerifyClientArcOptions
 ): Promise<ClientArcVerifyResult> {
   if (!isHash(txHash)) {
     return { ok: false, error: "Invalid Arc transaction hash." };
@@ -354,6 +430,14 @@ export async function verifyClientArcReceipt(
   });
 
   try {
+    const rpcChainId = await publicClient.getChainId();
+    if (rpcChainId !== chainId) {
+      return {
+        ok: false,
+        error: `Arc RPC chain (${rpcChainId}) does not match expected ${network} chain (${chainId}).`,
+      };
+    }
+
     const txReceipt = await publicClient.waitForTransactionReceipt({
       hash: txHash,
       timeout: 30_000,
@@ -366,7 +450,48 @@ export async function verifyClientArcReceipt(
     }
 
     const tx = await publicClient.getTransaction({ hash: txHash });
-    const decoded = tx?.input ? decodeCalldataHex(tx.input) : null;
+    if (!tx) {
+      return {
+        ok: false,
+        error: "Arc transaction could not be loaded from RPC.",
+      };
+    }
+    if (tx.chainId !== undefined && Number(tx.chainId) !== chainId) {
+      return {
+        ok: false,
+        error: `Transaction chainId (${tx.chainId}) does not match expected Arc ${network} (${chainId}).`,
+      };
+    }
+
+    const expectedRecipient =
+      options?.expectedRecipient !== undefined
+        ? options.expectedRecipient
+        : getArcRecipientAddress(network);
+    if (expectedRecipient) {
+      if (!tx.to || tx.to.toLowerCase() !== expectedRecipient.toLowerCase()) {
+        return {
+          ok: false,
+          error: "Arc transaction recipient does not match configured AgentSeal address.",
+        };
+      }
+    } else if (!tx.to) {
+      return {
+        ok: false,
+        error: "Arc transaction is missing a valid recipient address.",
+      };
+    }
+
+    const minAmountUsdc =
+      options?.minAmountUsdc ?? getArcReceiptUsdcAmount(network);
+    const minWei = parseUnits(minAmountUsdc, 18);
+    if (tx.value < minWei) {
+      return {
+        ok: false,
+        error: `Arc transaction value is below the required ${minAmountUsdc} USDC receipt payment.`,
+      };
+    }
+
+    const decoded = tx.input ? decodeCalldataHex(tx.input) : null;
     if (!decoded) {
       return {
         ok: false,

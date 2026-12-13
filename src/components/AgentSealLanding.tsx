@@ -18,7 +18,10 @@ import {
   ShieldCheck,
   Wallet,
 } from "lucide-react";
-import type { NetworkRuntimeConfig } from "@/lib/networks";
+import {
+  type NetworkRuntimeConfig,
+  VERIFIED_MAINNET_PROOF,
+} from "@/lib/networks";
 import type { PromptPreset } from "@/lib/presets";
 import type { ChainNetwork, SealReceipt, VerifyResult } from "@/lib/types";
 import {
@@ -43,15 +46,6 @@ interface AgentSealLandingProps {
 
 const GITHUB_URL = "https://github.com/kellycryptos/AgentSeal";
 const DOCS_URL = "https://github.com/kellycryptos/AgentSeal#readme";
-const VERIFIED_MAINNET_PROOF = {
-  arcTxHash:
-    "0x92eedaff662dc8f9c92f93e42a06704f872816a64f86cd35ce6b15b95d156c9c",
-  arcExplorerUrl:
-    "https://explorer.arc.io/tx/0x92eedaff662dc8f9c92f93e42a06704f872816a64f86cd35ce6b15b95d156c9c",
-  walrusBlobId: "Jz18w5K0CXakQglaYXWcncjzddKLylkamq21TukAPSg",
-  walrusBlobUrl:
-    "https://aggregator.walrus-mainnet.walrus.space/v1/blobs/Jz18w5K0CXakQglaYXWcncjzddKLylkamq21TukAPSg",
-} as const;
 
 const HOW_IT_WORKS_STEPS = [
   {
@@ -123,6 +117,11 @@ export function AgentSealLanding({
   const [cardVerifyResult, setCardVerifyResult] = useState<VerifyResult | null>(
     null
   );
+  const [externalVerifyRequest, setExternalVerifyRequest] = useState<{
+    query: string;
+    network: ChainNetwork;
+    nonce: number;
+  } | null>(null);
 
   const activeConfig = networkConfigs[activeNetwork];
   const activeSampleReceipt = sampleReceipts[activeNetwork];
@@ -150,7 +149,7 @@ export function AgentSealLanding({
         setWalletChainId(null);
         setActiveProvider(null);
         setExecutionPath("demo");
-        setWalletNotice("Wallet disconnected — using Server-Side (Demo).");
+        setWalletNotice("Wallet disconnected — using Server-Side mode.");
       } else {
         setWalletAddress(next);
       }
@@ -213,7 +212,7 @@ export function AgentSealLanding({
       setWalletNotice(
         err instanceof Error
           ? err.message
-          : "Wallet request dismissed — continuing with Server-Side (Demo)."
+          : "Wallet request dismissed — continuing with Server-Side mode."
       );
     } finally {
       setIsConnecting(false);
@@ -233,7 +232,7 @@ export function AgentSealLanding({
     if (!provider) {
       setExecutionPath("demo");
       setWalletNotice(
-        "No browser wallet detected — running in Server-Side (Demo) mode."
+        "No browser wallet detected — running in Server-Side mode."
       );
       return;
     }
@@ -308,6 +307,20 @@ export function AgentSealLanding({
     } finally {
       setIsCardVerifying(false);
     }
+  }
+
+  async function handleVerifyMainnetProof() {
+    if (activeNetwork !== "mainnet") {
+      await handleSelectNetwork("mainnet");
+    }
+    setExternalVerifyRequest({
+      query: VERIFIED_MAINNET_PROOF.arcTxHash,
+      network: "mainnet",
+      nonce: Date.now(),
+    });
+    document
+      .getElementById("verify-seal")
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   const samplePromptLine =
@@ -509,6 +522,12 @@ export function AgentSealLanding({
             tamper-proof receipts on Arc.
           </p>
 
+          <p className="mx-auto mt-2.5 max-w-xl text-xs leading-relaxed text-zinc-400/90 sm:text-[13px]">
+            <span className="font-medium text-zinc-200">Why this matters:</span>{" "}
+            Built for auditable AI outputs—audits, decisions, and research—that
+            cannot be silently edited later.
+          </p>
+
           {/* Primary & Secondary CTAs */}
           <div className="mt-8 flex w-full max-w-md flex-col items-stretch justify-center gap-3 sm:w-auto sm:max-w-none sm:flex-row sm:items-center">
             <button
@@ -567,9 +586,19 @@ export function AgentSealLanding({
                 </h2>
               </div>
 
-              <span className="font-mono text-[11px] text-emerald-300/80">
-                Arc Mainnet · Walrus Mainnet
-              </span>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-mono text-[11px] text-emerald-300/80">
+                  Arc Mainnet · Walrus Mainnet
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleVerifyMainnetProof()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-3 py-1 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25 hover:text-white"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                  Verify on Mainnet
+                </button>
+              </div>
             </div>
 
             <p className="mt-2.5 text-xs leading-relaxed text-zinc-300 sm:text-sm">
@@ -666,7 +695,9 @@ export function AgentSealLanding({
               <div className="mt-3 flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
                   <CheckCircle2 className="h-3 w-3" />
-                  VERIFIED RUN #{activeSampleReceipt.arcChainId}
+                  {activeSampleReceipt.mode === "live"
+                    ? `VERIFIED RUN #${activeSampleReceipt.arcChainId}`
+                    : `SIMULATED DEMO #${activeSampleReceipt.arcChainId}`}
                 </span>
                 <span className="font-mono text-[10px] text-zinc-500">
                   canonicalJson
@@ -727,35 +758,52 @@ export function AgentSealLanding({
               <div className="space-y-1.5 rounded-lg border border-white/[0.07] bg-[#07080d] p-3 font-mono text-[11px]">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-zinc-500">Arc Tx</span>
-                  <a
-                    href={activeSampleReceipt.arcExplorerUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-zinc-200 hover:text-blue-300 hover:underline"
-                  >
-                    {truncateMiddle(activeSampleReceipt.arcTxHash, 8, 6)}
-                    <ExternalLink className="h-2.5 w-2.5 text-zinc-500" />
-                  </a>
+                  {activeSampleReceipt.arcMode === "live" ? (
+                    <a
+                      href={activeSampleReceipt.arcExplorerUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-zinc-200 hover:text-blue-300 hover:underline"
+                    >
+                      {truncateMiddle(activeSampleReceipt.arcTxHash, 8, 6)}
+                      <ExternalLink className="h-2.5 w-2.5 text-zinc-500" />
+                    </a>
+                  ) : (
+                    <span className="text-zinc-300">
+                      {truncateMiddle(activeSampleReceipt.arcTxHash, 8, 6)} ·
+                      Simulated
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-zinc-500">Walrus ID</span>
-                  <a
-                    href={activeSampleReceipt.walrusUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-zinc-200 hover:text-blue-300 hover:underline"
-                  >
-                    {truncateMiddle(activeSampleReceipt.walrusBlobId, 10, 6)}
-                    <ExternalLink className="h-2.5 w-2.5 text-zinc-500" />
-                  </a>
+                  {activeSampleReceipt.morseMode === "live" ? (
+                    <a
+                      href={activeSampleReceipt.walrusUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-zinc-200 hover:text-blue-300 hover:underline"
+                    >
+                      {truncateMiddle(activeSampleReceipt.walrusBlobId, 10, 6)}
+                      <ExternalLink className="h-2.5 w-2.5 text-zinc-500" />
+                    </a>
+                  ) : (
+                    <span className="text-zinc-300">
+                      {truncateMiddle(activeSampleReceipt.walrusBlobId, 10, 6)}
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-zinc-500">Status</span>
                   <span className="inline-flex items-center gap-1.5 text-emerald-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                     {cardVerifyResult?.verified
-                      ? "Verified on Arc"
-                      : "Cryptographically Sealed"}
+                      ? cardVerifyResult.mode === "live"
+                        ? "Verified on Arc"
+                        : "Demo Verified (Simulated)"
+                      : activeSampleReceipt.mode === "live"
+                        ? "Cryptographically Sealed"
+                        : "Simulated Demo Fixture"}
                   </span>
                 </div>
               </div>
@@ -778,7 +826,9 @@ export function AgentSealLanding({
                 ) : cardVerifyResult?.verified ? (
                   <>
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    Receipt Verified · Hash Matches
+                    {cardVerifyResult.mode === "live"
+                      ? "Receipt Verified · Hash Matches"
+                      : "Demo Verified · Simulated Match"}
                   </>
                 ) : (
                   <>
@@ -867,6 +917,7 @@ export function AgentSealLanding({
             onDisconnectWallet={handleDisconnectWallet}
             onSwitchWalletNetwork={() => void handleSwitchWalletNetwork()}
             onWalletChainSynced={setWalletChainId}
+            externalVerifyRequest={externalVerifyRequest}
           />
         </section>
       </main>

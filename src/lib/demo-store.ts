@@ -11,6 +11,10 @@ import {
 } from "./crypto";
 import { getMorseNetwork, getWalrusBlobUrl } from "./morse";
 import { PROMPT_PRESETS } from "./presets";
+import {
+  attachSealPayloadSignature,
+  verifySealPayloadSignature,
+} from "./signing";
 import type {
   ChainNetwork,
   MorseArcLinkPayload,
@@ -32,7 +36,7 @@ function createSampleReceipt(
 ): SealReceipt {
   const arcChainId = getArcChainId(arcNetwork);
   const preset = PROMPT_PRESETS[0];
-  const payload: SealPayload = {
+  const payload: SealPayload = attachSealPayloadSignature({
     version: "agentseal.v1",
     prompt: preset.prompt,
     answer: [
@@ -59,7 +63,7 @@ function createSampleReceipt(
       presetId: preset.id,
       promptHash: "8c2f4a9e10b7d3e2f54c9a11d2f83e7a4b6c0192d3e4f5a6b7c8d9e0f1a2b3c4",
     },
-  };
+  });
 
   const sha256 = computePayloadSha256(payload);
   const walrusBlobId = `demo_walrus_${sha256.slice(0, 20)}`;
@@ -189,7 +193,9 @@ export function getSampleReceipt(
   loadStore();
   const sample = createSampleReceipt(arcNetwork, morseNetwork);
   const existing = memoryStore.byTx[sample.arcTxHash.toLowerCase()];
-  if (existing) return existing;
+  if (existing && verifySealPayloadSignature(existing.payload)) {
+    return existing;
+  }
   saveReceiptToStore(sample);
   return sample;
 }

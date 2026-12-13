@@ -23,7 +23,7 @@ Right now, if an AI gives you an answer, someone could change that answer later 
 
 AgentSeal fixes that. Every time the AI runs, it locks the answer in two places:
 
-1. It saves the full answer permanently on **Walrus**.
+1. It saves the full server-signed answer on **Walrus** via Morse (`26` epochs by default, extendable on Sui).
 2. It also sends a small **USDC** payment on **Arc** that includes a fingerprint of that answer.
 
 Because both places point to each other, anyone can later check whether the answer is still exactly the same. If even one word has been changed, it shows up as tampered.
@@ -38,18 +38,18 @@ So it’s basically a way to prove that an AI output hasn’t been edited after 
 
 AI outputs delivered by centralized APIs can be silently altered after generation. **AgentSeal** turns every agent execution into a tamper-evident, cross-chain artifact:
 
-1. **Deterministic Payload & Digest** — Structures `{ prompt, answer, reasoning, metadata }` under `agentseal.v1`, recursively sorts keys (`canonicalJson`), and computes its `SHA-256` digest.
-2. **Immutable Payload Storage (Morse / Walrus v1)** — Publishes the canonical payload to **Walrus** via `@arcadiasystems/morse-sdk`, yielding `morseEntryId` and `walrusBlobId`.
-3. **On-Chain Settlement Proof (Arc USDC)** — Sends a native **USDC** transaction on **Arc** (`5042002` testnet / `5042` mainnet) with `AGENTSEAL|v1|<sha256>|<walrusBlobId>|<morseEntryId>` embedded in transaction calldata — either via the server relayer / Demo Mode (`POST /api/seal`) or directly from a user's connected EIP-1193 browser wallet (`POST /api/seal/prepare` → `eth_sendTransaction`).
-4. **Bi-Directional Back-Link (Morse Rev #2)** — Commits a second revision (`agentseal.arc-link.v1`) onto the same Morse entry containing the verified `arcTxHash` (`POST /api/seal/finalize` verifies the on-chain Arc calldata before linking).
+1. **Deterministic Payload & Server Attestation** — Structures `{ prompt, answer, reasoning, metadata }` under `agentseal.v1`, stamps `metadata.serverSignature` (HMAC-SHA256 from the generating server), recursively sorts keys (`canonicalJson`), and computes its `SHA-256` digest.
+2. **Verifiable Payload Storage (Morse / Walrus v1)** — Publishes the canonical payload to **Walrus** via `@arcadiasystems/morse-sdk` (`deletable: true` per Morse Move contract requirements, `26` epochs by default — ~1 year on Mainnet / ~26 days on Testnet, configurable up to `53` epochs and extendable on Sui), yielding `morseEntryId` and `walrusBlobId`.
+3. **On-Chain Settlement Proof (Arc USDC)** — Sends a native **USDC** transaction on **Arc** (`5042002` testnet / `5042` mainnet) with `AGENTSEAL|v1|<sha256>|<walrusBlobId>|<morseEntryId>` embedded in transaction calldata — either via the rate-limited & budget-capped Server-Side route (`POST /api/seal`) or directly from a user's connected EIP-1193 browser wallet (`POST /api/seal/prepare` → `eth_sendTransaction`).
+4. **Bi-Directional Back-Link (Morse Rev #2)** — Commits a second revision (`agentseal.arc-link.v1`) onto the same Morse entry containing the verified `arcTxHash`. `POST /api/seal/finalize` requires the server-signed single-use `prepareToken`, verifies the server signature and payload digest, and validates the on-chain Arc receipt's chain ID, recipient, non-zero USDC amount, and calldata before committing Revision #2.
 
 Neither record stands in isolation: **Arc calldata commits to the Walrus payload, and Morse Revision #2 commits back to the Arc transaction.**
 
 ### Execution Modes & Network Switching
 
 - **Testnet / Mainnet Switching:** Switch seamlessly between **Arc Testnet (`5042002`)** and **Arc Mainnet (`5042`)** in the navbar or workspace toolbar. Switching updates Arc RPC/explorer URLs and switches Morse/Walrus to the matching Sui/Walrus network.
-- **Use Server-Side (Demo) (Default):** Zero-barrier path requiring no wallet extension or `.env` configuration. `POST /api/seal` executes all 4 steps server-side (using configured keys or deterministic offline demo fixtures).
-- **Connected Wallet (`Connect Wallet`):** Supports standard EVM wallets (MetaMask, Rabby, and EIP-6963 wallets) with connect, disconnect, and wrong-network switch prompts. The server prepares the AI output and Walrus v1 entry (`/api/seal/prepare`), the browser wallet switches/adds Arc (`5042002` / `5042`) and signs the USDC + calldata transaction via `eth_sendTransaction`, and `/api/seal/finalize` confirms the Arc tx receipt and calldata on-chain before committing Morse Revision #2. Users can toggle freely between **Use Server-Side (Demo)** and **Wallet (USDC)** while connected.
+- **Server-Side (Demo / Capped Live):** Zero-barrier path requiring no wallet extension or `.env` configuration. `POST /api/seal` executes all 4 steps server-side (using configured keys up to the daily per-IP & global spending caps, then automatically switching to clearly-labeled Demo Simulation Mode).
+- **Connected Wallet (`Connect Wallet`):** Supports standard EVM wallets (MetaMask, Rabby, and EIP-6963 wallets) with connect, disconnect, and wrong-network switch prompts. The server prepares the signed AI output, Walrus v1 entry, and single-use `prepareToken` (`/api/seal/prepare`), blocking unsafe wallet payment if live Morse or an Arc recipient is unavailable. The browser wallet switches/adds Arc (`5042002` / `5042`) and signs the USDC + calldata transaction via `eth_sendTransaction`, and `/api/seal/finalize` verifies the `prepareToken`, replay nonce, server signature, and on-chain Arc receipt (chain ID, recipient, non-zero USDC value, calldata) before committing Morse Revision #2. Users can toggle freely between **Server-Side** and **Wallet (USDC)** while connected.
 
 ---
 
@@ -100,11 +100,12 @@ Inside the **Verify Seal** inspector, AgentSeal fetches the Arc transaction call
 | **Split Seal Orchestration & Wallet Flow** | `prepareSealRun`, `finalizeSealRun`, EIP-6963 discovery, `switchOrAddArcChain` (`wallet_addEthereumChain`) & `eth_sendTransaction` | [seal-service.ts](src/lib/seal-service.ts#L73-L208) · [wallet-client.ts](src/lib/wallet-client.ts#L46-L233) |
 | **Cross-Chain Verifier** | `verifySealReference` validating Arc calldata digest, Walrus blob parity, and tamper overrides | [verify.ts](src/lib/verify.ts#L101-L326) |
 | **Multi-Provider Agent + Demo Fallback** | Auto-detects `GEMINI_API_KEY` → `OPENAI_API_KEY` → `GROQ_API_KEY` with deterministic offline fixtures | [agent.ts](src/lib/agent.ts#L281-L433) |
-| **API & Landing / Studio UI** | `/api/seal`, `/api/seal/prepare`, `/api/seal/finalize`, `/api/verify`, Testnet/Mainnet switcher, EIP-6963 wallet connect, Receipt Box, Break & Verify, and footer | [seal/route.ts](src/app/api/seal/route.ts#L12-L56) · [prepare/route.ts](src/app/api/seal/prepare/route.ts#L7-L32) · [finalize/route.ts](src/app/api/seal/finalize/route.ts#L9-L63) · [verify/route.ts](src/app/api/verify/route.ts#L18-L78) · [AgentSealLanding.tsx](src/components/AgentSealLanding.tsx#L92-L798) · [AgentSealWorkspace.tsx](src/components/AgentSealWorkspace.tsx#L120-L1320) · [Footer.tsx](src/components/Footer.tsx#L20-L82) |
+| **Server Signing & Spending Limits** | `signSealPayload`, `verifySealPayloadSignature`, `createPrepareToken`, `claimFinalizeNonceAndTx`, `checkRateLimit`, `consumeLiveBudget` | [signing.ts](src/lib/signing.ts#L1-L265) · [limits.ts](src/lib/limits.ts#L1-L220) |
+| **API & Landing / Studio UI** | `/api/seal`, `/api/seal/prepare`, `/api/seal/finalize`, `/api/verify`, Testnet/Mainnet switcher, EIP-6963 wallet connect, Receipt Box, Break & Verify, and footer | [seal/route.ts](src/app/api/seal/route.ts) · [prepare/route.ts](src/app/api/seal/prepare/route.ts) · [finalize/route.ts](src/app/api/seal/finalize/route.ts) · [verify/route.ts](src/app/api/verify/route.ts) · [AgentSealLanding.tsx](src/components/AgentSealLanding.tsx) · [AgentSealWorkspace.tsx](src/components/AgentSealWorkspace.tsx) · [Footer.tsx](src/components/Footer.tsx) |
 
 ### Verified Live Mainnet Receipt
 
-Executed end-to-end across Groq LLM, Walrus Mainnet + Sui Mainnet (Morse), and Arc Mainnet (`5042`):
+Executed end-to-end across Groq LLM, Walrus Mainnet + Sui Mainnet (Morse), and Arc Mainnet (`5042`) prior to adding server-side HMAC payload signatures (stored for 3 epochs as a deletable Walrus blob; renew/extend on Sui to keep live):
 
 | Proof Artifact | Live Mainnet Reference |
 | --- | --- |
@@ -129,7 +130,7 @@ npm start
 ```
 
 Open `http://localhost:3000`:
-1. Choose **Use Server-Side (Demo)** for zero-wallet testing, or **Connect Wallet** to pay the Arc USDC receipt (`0.0001 USDC` by default) from your own browser wallet.
+1. Choose **Server-Side** for zero-wallet testing, or **Connect Wallet** to pay the Arc USDC receipt (`0.0001 USDC` by default) from your own browser wallet.
 2. Select a preset (**Smart Contract Risk Audit**, **Market Thesis**, or **Protocol Summary**) or enter a custom prompt and click **Run & Seal**.
 3. Inspect the 4-step pipeline, **Answer**, **Reasoning**, and **Receipt Box**.
 4. Click **Verify Seal** (`VERIFIED`), then click **Simulate 1-Char Tamper** (`TAMPERED`) and **Restore Authentic** (`VERIFIED`).
@@ -156,6 +157,11 @@ Copy [`.env.example`](.env.example) to `.env.local` to switch from Demo Mode to 
 | `MORSE_PUBLICATION_ID` | Auto-created | Existing Morse publication object ID |
 | `MORSE_PUBLISHER_CAP_ID` | Auto-discovered | Existing Morse `PublisherCap` object ID |
 | `WALRUS_AGGREGATOR_URL` | Network default | Overrides Walrus testnet/mainnet aggregator endpoint |
+| `WALRUS_EPOCHS` | `26` | Walrus blob duration in epochs (`1–53`; `~1 yr` on mainnet, `~26 days` on testnet; deletable per Morse Move contract) |
+| `AGENTSEAL_SIGNING_SECRET` | Derived | HMAC secret for signing generated payloads and `/api/seal/prepare` tokens |
+| `AGENTSEAL_ALLOW_LIVE_DEMO` | `true` | Set `false` to keep `POST /api/seal` strictly in Demo Simulation Mode |
+| `AGENTSEAL_DAILY_LIVE_SEAL_CAP` / `AGENTSEAL_PER_IP_DAILY_LIVE_CAP` | `25` / `5` | Daily global and per-IP caps for server-funded live runs before automatic simulation fallback |
+| `AGENTSEAL_RATE_LIMIT_PER_MIN` | `10` | Per-IP rate limit per minute on `/api/seal` and `/api/seal/prepare` |
 
 > **Mainnet Note:** Public Morse entries (`addEntryFromBytes` + `publishDirect`) run on Walrus mainnet with SUI + WAL only and do not require commercial Seal key-server credentials. Generic `ARC_PRIVATE_KEY`, `ARC_RECIPIENT_ADDRESS`, `ARC_RECEIPT_USDC`, and `MORSE_PRIVATE_KEY` work on **both** Mainnet and Testnet automatically; network-scoped overrides (`ARC_TESTNET_*`, `ARC_MAINNET_*`, `MORSE_TESTNET_*`, `MORSE_MAINNET_*`, `WALRUS_TESTNET_*`, `WALRUS_MAINNET_*`) remain supported in [`.env.example`](.env.example) when you want separate keys, RPC URLs, or Sui object IDs per network.
 
@@ -182,9 +188,9 @@ Returns `200 OK` with a `SealReceipt` containing `mode`, `arcNetwork`, `morseNet
 
 Split endpoints used when sealing via a connected browser wallet:
 
-1. **`POST /api/seal/prepare`** accepts `{ prompt, presetId?, network? }`, runs the AI prompt, hashes `agentseal.v1`, publishes v1 to Walrus via Morse on the selected network, and returns `{ llmMode, morseMode, sha256, payload, morse, arcTxRequest }`.
+1. **`POST /api/seal/prepare`** accepts `{ prompt, presetId?, network? }`, enforces per-IP rate limits and live budget caps, runs the AI prompt, signs `payload.metadata.serverSignature`, publishes v1 to Walrus via Morse on the selected network, blocks if live Morse or Arc recipient is missing, and returns `{ llmMode, morseMode, sha256, payload, morse, arcTxRequest, prepareToken }`.
 2. The client submits `arcTxRequest` (`to`, `valueHex`, `data`) on Arc (`5042002` or `5042`) via `eth_sendTransaction`.
-3. **`POST /api/seal/finalize`** accepts `{ network?, llmMode, payload, morse, arcTxHash, warnings? }`, recomputes `sha256`, confirms on-chain via `verifyClientArcReceipt` that the Arc transaction succeeded with matching calldata, appends Morse Revision #2, and returns the completed `SealReceipt`.
+3. **`POST /api/seal/finalize`** accepts `{ prepareToken, network?, payload, arcTxHash, warnings? }`, verifies the single-use `prepareToken` and server signature, enforces network parity, confirms on-chain via `verifyClientArcReceipt` (status, chain ID, recipient, non-zero USDC value, calldata), claims the replay nonce, appends Morse Revision #2 using server-attested `morse` metadata, and returns the completed `SealReceipt`.
 
 ### `POST /api/verify` & `GET /api/verify?query=<ref>&network=testnet|mainnet`
 
@@ -230,16 +236,24 @@ AgentSeal/
 │       ├── arc.ts                          # viem Arc client, tx builder & on-chain verifier
 │       ├── crypto.ts                       # Canonical JSON, SHA-256 & calldata codec
 │       ├── demo-store.ts                   # Zero-env receipt index & sample fixture
+│       ├── limits.ts                         # Per-IP rate limiting & daily live spending caps
 │       ├── morse.ts                        # Morse SDK v1 upload + Rev #2 back-link
 │       ├── networks.ts                     # Default Arc + Walrus Testnet/Mainnet configs
 │       ├── presets.ts                      # 3 instant judge presets
 │       ├── seal-service.ts                 # Shared prepare/finalize pipeline & Zod schemas
+│       ├── signing.ts                        # HMAC payload signatures, prepare tokens & replay store
 │       ├── types.ts                        # Shared protocol types
 │       ├── verify.ts                       # Cryptographic verification engine
 │       └── wallet-client.ts                # EIP-6963/1193 Arc chain switcher & tx sender
 └── tests/
     └── agentseal.test.ts                   # 8 unit & end-to-end verification tests
 ```
+
+---
+
+## Roadmap
+
+- **Confidential Mode (Mysten Seal)** — Encrypt AI outputs with `@mysten/seal` threshold encryption and access control before storing payloads on Walrus, ensuring only the user or authorized parties can decrypt the output while keeping the Arc SHA-256 receipt publicly verifiable.
 
 ---
 

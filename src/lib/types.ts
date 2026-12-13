@@ -7,6 +7,7 @@ export interface AgentMetadata {
   timestamp: string;
   presetId?: string;
   promptHash: string;
+  serverSignature?: string;
 }
 
 export interface AgentOutput {
@@ -66,6 +67,7 @@ export interface PreparedSealResponse {
   payload: SealPayload;
   morse: PreparedMorseMeta;
   arcTxRequest: ArcTxRequest;
+  prepareToken: string;
   warnings?: string[];
 }
 
@@ -89,6 +91,7 @@ export interface SealReceipt {
   morseRevision2BlobId: string;
   morseRevision2Url: string;
   morseRevision2Digest?: string;
+  morseRevision2Status?: "live" | "demo" | "failed";
   arcLinkPayload: MorseArcLinkPayload;
   payload: SealPayload;
   warnings?: string[];
@@ -98,6 +101,8 @@ export interface VerifyResult {
   verified: boolean;
   status: "verified" | "tampered" | "not_found";
   mode: ExecutionMode;
+  isSimulated: boolean;
+  serverAttested: boolean;
   arcNetwork: ChainNetwork;
   arcTxHash: string;
   arcExplorerUrl: string;

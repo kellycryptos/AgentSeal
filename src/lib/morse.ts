@@ -52,6 +52,27 @@ function getMorsePrivateKey(network = getMorseNetwork()): string | undefined {
   );
 }
 
+export function hasMorseLiveKey(network = getMorseNetwork()): boolean {
+  return Boolean(getMorsePrivateKey(network));
+}
+
+export function getWalrusEpochs(network = getMorseNetwork()): number {
+  const raw = pickMorseEnv(
+    network,
+    "WALRUS_TESTNET_EPOCHS",
+    "WALRUS_MAINNET_EPOCHS",
+    "WALRUS_EPOCHS",
+    true
+  );
+  if (raw && /^\d+$/.test(raw)) {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      return Math.min(53, parsed);
+    }
+  }
+  return 26;
+}
+
 function getMorsePublicationId(
   network = getMorseNetwork()
 ): string | undefined {
@@ -163,6 +184,7 @@ export interface MorseStoreResult {
 
 export interface MorseRevision2Result {
   mode: ExecutionMode;
+  failed?: boolean;
   revisionId: number;
   blobId: string;
   url: string;
@@ -279,9 +301,10 @@ async function resolvePublicationContext(
 export async function storePayloadOnMorse(
   payload: SealPayload,
   sha256: string,
-  network = getMorseNetwork()
+  network = getMorseNetwork(),
+  options?: { simulateOnly?: boolean; allowDemoFallback?: boolean }
 ): Promise<MorseStoreResult> {
-  const rawKey = getMorsePrivateKey(network);
+  const rawKey = options?.simulateOnly ? undefined : getMorsePrivateKey(network);
 
   if (!rawKey) {
     const walrusBlobId = `demo_walrus_${sha256.slice(0, 20)}`;
@@ -318,6 +341,7 @@ export async function storePayloadOnMorse(
     );
 
     const walrus = createWalrusWriteAdapter(morse, network, client, keypair);
+    const epochs = getWalrusEpochs(network);
 
     const bytes = new TextEncoder().encode(canonicalJson(payload));
     const entry = await morse.addEntryFromBytes(adapter, config, {
@@ -328,7 +352,8 @@ export async function storePayloadOnMorse(
       name: `seal-${sha256.slice(0, 12)}`,
       bytes,
       contentType: "application/json",
-      upload: { epochs: 3, deletable: true },
+      // Morse Move contracts require deletable: true
+      upload: { epochs, deletable: true },
     });
 
     const morseEntryId = `${publicationId}:${COLLECTION_NAME}:${entry.entryId}`;
@@ -343,6 +368,11 @@ export async function storePayloadOnMorse(
       publisherCapId,
     };
   } catch (err) {
+    if (options?.allowDemoFallback === false) {
+      throw new Error(
+        `Morse ${network} upload failed (${err instanceof Error ? err.message : "error"})`
+      );
+    }
     const walrusBlobId = `demo_walrus_${sha256.slice(0, 20)}`;
     const morseEntryId = `demo_morse_${sha256Hex(`morse:${sha256}`).slice(0, 20)}`;
     return {
@@ -365,22 +395,33 @@ export async function appendArcLinkRevision(
   linkPayload: MorseArcLinkPayload
 ): Promise<MorseRevision2Result> {
   const network = storeResult.network;
-  const rawKey = getMorsePrivateKey(network);
   const linkHash = sha256Hex(canonicalJson(linkPayload));
 
-  if (
-    !rawKey ||
-    storeResult.mode !== "live" ||
-    storeResult.numericEntryId === undefined ||
-    !storeResult.publicationId ||
-    !storeResult.publisherCapId
-  ) {
+  if (storeResult.mode !== "live") {
     const demoBlobId = `demo_walrus_rev2_${linkHash.slice(0, 16)}`;
     return {
       mode: "demo",
       revisionId: 1,
       blobId: demoBlobId,
       url: getWalrusBlobUrl(demoBlobId, network),
+    };
+  }
+
+  const rawKey = getMorsePrivateKey(network);
+  if (
+    !rawKey ||
+    storeResult.numericEntryId === undefined ||
+    !storeResult.publicationId ||
+    !storeResult.publisherCapId
+  ) {
+    return {
+      mode: "demo",
+      failed: true,
+      revisionId: 0,
+      blobId: "",
+      url: "",
+      warning:
+        "Morse Revision #2 back-link could not be written (missing server Morse credentials or entry metadata).",
     };
   }
 
@@ -396,10 +437,11 @@ export async function appendArcLinkRevision(
     const keypair = parseSuiEd25519Keypair(rawKey, Ed25519Keypair);
     const adapter = new morse.KeypairAdapter(keypair, client);
     const walrus = createWalrusWriteAdapter(morse, network, client, keypair);
+    const epochs = getWalrusEpochs(network);
 
     const bytes = new TextEncoder().encode(canonicalJson(linkPayload));
     const uploaded = await walrus.uploadBlob(bytes, {
-      epochs: 3,
+      epochs,
       deletable: true,
     });
 
@@ -420,13 +462,13 @@ export async function appendArcLinkRevision(
       digest: rev.digest,
     };
   } catch (err) {
-    const demoBlobId = `demo_walrus_rev2_${linkHash.slice(0, 16)}`;
     return {
       mode: "demo",
-      revisionId: 1,
-      blobId: demoBlobId,
-      url: getWalrusBlobUrl(demoBlobId, network),
-      warning: `Morse Revision #2 back-link failed (${err instanceof Error ? err.message : "error"}); recorded Demo Mode link.`,
+      failed: true,
+      revisionId: 0,
+      blobId: "",
+      url: "",
+      warning: `Morse Revision #2 back-link failed (${err instanceof Error ? err.message : "error"}); two-way lock is incomplete.`,
     };
   }
 }
@@ -499,7 +541,7 @@ export async function fetchMorseArcBackLink(
       morse.toPublicationId(rawPubId),
       collectionName,
       numericEntryId,
-      AbortSignal.timeout(8_000)
+      AbortSignal.timeout(15_000)
     );
 
     const backLinkRevisions = [...entry.revisions]
@@ -514,7 +556,7 @@ export async function fetchMorseArcBackLink(
 
     for (const rev of backLinkRevisions) {
       const bytes = await aggregator.readBlobRef(rev.blobRef, {
-        signal: AbortSignal.timeout(8_000),
+        signal: AbortSignal.timeout(15_000),
       });
       const parsed = JSON.parse(
         new TextDecoder().decode(bytes)
@@ -535,10 +577,22 @@ export async function fetchMorseArcBackLink(
 export async function verifyMorseArcBackLink(
   morseEntryId: string,
   expectedArcTxHash: string,
-  network = getMorseNetwork()
+  network = getMorseNetwork(),
+  expectedBinding?: { sha256: string; walrusBlobId: string }
 ): Promise<boolean> {
   const link = await fetchMorseArcBackLink(morseEntryId, network);
-  return Boolean(
-    link && link.arcTxHash.toLowerCase() === expectedArcTxHash.toLowerCase()
-  );
+  if (!link) return false;
+  if (link.arcTxHash.toLowerCase() !== expectedArcTxHash.toLowerCase()) {
+    return false;
+  }
+  if (link.morseEntryId !== morseEntryId) return false;
+  if (expectedBinding) {
+    if (
+      link.sha256.toLowerCase() !== expectedBinding.sha256.toLowerCase() ||
+      link.walrusBlobId !== expectedBinding.walrusBlobId
+    ) {
+      return false;
+    }
+  }
+  return true;
 }

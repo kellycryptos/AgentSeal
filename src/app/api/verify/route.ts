@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { checkRateLimit } from "@/lib/limits";
 import { verifySealReference } from "@/lib/verify";
 
 export const maxDuration = 60;
@@ -18,6 +19,20 @@ const VerifyRequestSchema = z.object({
 export async function POST(req: Request) {
   const requestId = randomUUID();
   try {
+    const rate = await checkRateLimit(req, "verify");
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error: "Too many verification requests. Please retry shortly.",
+          requestId,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        }
+      );
+    }
+
     const body = await req.json().catch(() => null);
     const parsed = VerifyRequestSchema.safeParse(body);
     if (!parsed.success) {
@@ -48,6 +63,20 @@ export async function POST(req: Request) {
 export async function GET(req: Request) {
   const requestId = randomUUID();
   try {
+    const rate = await checkRateLimit(req, "verify");
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error: "Too many verification requests. Please retry shortly.",
+          requestId,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     const query = searchParams.get("query") ?? "";
     const network = searchParams.get("network") ?? undefined;
