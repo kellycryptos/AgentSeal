@@ -31,6 +31,8 @@ export interface Eip6963ProviderDetail {
 interface ProviderError {
   code?: number;
   message?: string;
+  data?: { originalError?: { code?: number; message?: string } };
+  cause?: { code?: number; message?: string };
 }
 
 export interface ArcChainSwitchConfig {
@@ -122,17 +124,26 @@ function getProviderErrorMessage(err: unknown, fallback: string): string {
 
 function isMissingChainError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
-  const { code, message } = err as ProviderError;
-  if (code === 4902) return true;
-  if (
-    typeof message === "string" &&
-    /unrecognized chain|unknown chain|not been added|try adding the chain/i.test(
-      message
-    )
-  ) {
-    return true;
-  }
-  return false;
+  const typed = err as ProviderError;
+  const codes = [
+    typed.code,
+    typed.data?.originalError?.code,
+    typed.cause?.code,
+  ];
+  if (codes.includes(4902)) return true;
+
+  const messages = [
+    typed.message,
+    typed.data?.originalError?.message,
+    typed.cause?.message,
+  ];
+  return messages.some(
+    (msg) =>
+      typeof msg === "string" &&
+      /unrecognized chain|unknown chain|not been added|try adding the chain/i.test(
+        msg
+      )
+  );
 }
 
 export function toArcSwitchConfig(
@@ -162,7 +173,6 @@ export async function switchOrAddArcChain(
       method: "wallet_switchEthereumChain",
       params: [{ chainId: targetChainHex }],
     });
-    return chainConfig.chainId;
   } catch (err) {
     if (!isMissingChainError(err)) {
       throw new Error(
@@ -186,7 +196,6 @@ export async function switchOrAddArcChain(
           },
         ],
       });
-      return chainConfig.chainId;
     } catch (addErr) {
       throw new Error(
         getProviderErrorMessage(
@@ -196,6 +205,27 @@ export async function switchOrAddArcChain(
       );
     }
   }
+
+  let confirmedChainId = await getWalletChainId(provider);
+  if (confirmedChainId !== chainConfig.chainId) {
+    try {
+      await provider.request({
+        method: "wallet_switchEthereumChain",
+        params: [{ chainId: targetChainHex }],
+      });
+      confirmedChainId = await getWalletChainId(provider);
+    } catch {
+      // Handled by the strict check below
+    }
+  }
+
+  if (confirmedChainId !== null && confirmedChainId !== chainConfig.chainId) {
+    throw new Error(
+      `Wallet is still on Chain ${confirmedChainId}. Switch to ${chainConfig.chainName} (Chain ${chainConfig.chainId}) to pay in USDC.`
+    );
+  }
+
+  return chainConfig.chainId;
 }
 
 /**
@@ -208,7 +238,14 @@ export async function sendArcSealTransaction(
   txRequest: ArcTxRequest
 ): Promise<string> {
   try {
-    await switchOrAddArcChain(provider, txRequest);
+    const activeChainId = await switchOrAddArcChain(provider, txRequest);
+    const verifiedChainId = await getWalletChainId(provider);
+    if (verifiedChainId !== null && verifiedChainId !== activeChainId) {
+      throw new Error(
+        `Wallet stayed on Chain ${verifiedChainId} instead of ${txRequest.chainName} (${txRequest.chainId}).`
+      );
+    }
+
     const txHash = await provider.request({
       method: "eth_sendTransaction",
       params: [

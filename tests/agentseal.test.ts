@@ -29,6 +29,10 @@ import {
 import { finalizeSealRun, prepareSealRun } from "../src/lib/seal-service";
 import type { MorseArcLinkPayload, SealPayload } from "../src/lib/types";
 import { verifySealReference } from "../src/lib/verify";
+import {
+  type Eip1193Provider,
+  sendArcSealTransaction,
+} from "../src/lib/wallet-client";
 
 test("canonicalJson produces identical output regardless of key order", () => {
   const a = { b: 2, a: 1, nested: { z: true, a: "x" } };
@@ -375,4 +379,80 @@ test("MarkdownContent preserves ordered list start numbers across interrupted pa
   assert.ok(html.includes('<ol start="1"'));
   assert.ok(html.includes('<ol start="2"'));
   assert.ok(html.includes('<ol start="3"'));
+});
+
+test("sendArcSealTransaction adds Arc with USDC currency on nested 4902 and aborts if still on wrong chain", async () => {
+  const txReq = buildClientArcTxRequest(
+    {
+      sha256: "a".repeat(64),
+      walrusBlobId: "blob_test",
+      morseEntryId: "entry_test",
+    },
+    "mainnet"
+  );
+
+  // 1) Nested 4902 adds Arc Mainnet with USDC native currency and succeeds once chain updates
+  let activeChainHex = "0x1";
+  const calls: string[] = [];
+  let addedCurrencySymbol = "";
+  const happyProvider: Eip1193Provider = {
+    async request({ method, params }) {
+      calls.push(method);
+      if (method === "eth_chainId") return activeChainHex;
+      if (method === "wallet_switchEthereumChain") {
+        if (activeChainHex !== "0x13b2") {
+          throw { data: { originalError: { code: 4902 } } };
+        }
+        return null;
+      }
+      if (method === "wallet_addEthereumChain") {
+        const added = (params?.[0] ?? {}) as {
+          chainId?: string;
+          nativeCurrency?: { symbol?: string };
+        };
+        addedCurrencySymbol = added.nativeCurrency?.symbol ?? "";
+        activeChainHex = added.chainId ?? activeChainHex;
+        return null;
+      }
+      if (method === "eth_sendTransaction") {
+        return `0x${"d".repeat(64)}`;
+      }
+      return null;
+    },
+  };
+
+  const txHash = await sendArcSealTransaction(
+    happyProvider,
+    "0x2731D4316d9f3415cf546B42Ca2f79bC09C9418a",
+    txReq
+  );
+  assert.equal(txHash, `0x${"d".repeat(64)}`);
+  assert.equal(addedCurrencySymbol, "USDC");
+  assert.ok(calls.includes("wallet_addEthereumChain"));
+  assert.ok(calls.includes("eth_sendTransaction"));
+
+  // 2) If wallet stays on Ethereum (0x1), eth_sendTransaction must NEVER be called
+  let sentOnWrongChain = false;
+  const stuckProvider: Eip1193Provider = {
+    async request({ method }) {
+      if (method === "eth_chainId") return "0x1";
+      if (method === "wallet_switchEthereumChain") return null;
+      if (method === "eth_sendTransaction") {
+        sentOnWrongChain = true;
+        return `0x${"e".repeat(64)}`;
+      }
+      return null;
+    },
+  };
+
+  await assert.rejects(
+    () =>
+      sendArcSealTransaction(
+        stuckProvider,
+        "0x2731D4316d9f3415cf546B42Ca2f79bC09C9418a",
+        txReq
+      ),
+    /still on Chain 1/i
+  );
+  assert.equal(sentOnWrongChain, false);
 });
