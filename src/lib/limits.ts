@@ -261,10 +261,18 @@ export async function consumeLiveBudget(
 
   const cfg = getUpstashConfig();
   if (cfg) {
-    const [globalCount, ipCount] = await Promise.all([
-      upstashIncrWithExpire(`agentseal:budget:global:${today}`, 90_000),
-      upstashIncrWithExpire(`agentseal:budget:ip:${today}:${ip}`, 90_000),
-    ]);
+    const ipCount = await upstashIncrWithExpire(
+      `agentseal:budget:ip:${today}:${ip}`,
+      90_000
+    );
+    // A visitor already over their own cap must not drain the shared budget.
+    const globalCount =
+      ipCount !== null && ipCount <= perIpCap
+        ? await upstashIncrWithExpire(
+            `agentseal:budget:global:${today}`,
+            90_000
+          )
+        : 0;
     if (globalCount !== null && ipCount !== null) {
       if (globalCount > globalCap || ipCount > perIpCap) {
         return {
