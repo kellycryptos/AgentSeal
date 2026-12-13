@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { AgentSealLanding } from "../src/components/AgentSealLanding";
 import { MarkdownContent } from "../src/components/MarkdownContent";
+import { DEFAULT_NETWORK_CONFIGS } from "../src/lib/networks";
+import { PROMPT_PRESETS } from "../src/lib/presets";
 import { runAgentPrompt } from "../src/lib/agent";
 import {
   ARC_MAINNET_CHAIN_ID,
@@ -455,4 +459,35 @@ test("sendArcSealTransaction adds Arc with USDC currency on nested 4902 and abor
     /still on Chain 1/i
   );
   assert.equal(sentOnWrongChain, false);
+});
+
+test("AgentSealLanding renders Verified Mainnet Proof section with Arc and Walrus links", () => {
+  const html = renderToStaticMarkup(
+    createElement(AgentSealLanding, {
+      presets: PROMPT_PRESETS,
+      initialNetwork: "mainnet",
+      sampleReceipts: {
+        testnet: getSampleReceipt("testnet", "testnet"),
+        mainnet: getSampleReceipt("mainnet", "mainnet"),
+      },
+      networkConfigs: DEFAULT_NETWORK_CONFIGS,
+    })
+  );
+
+  assert.ok(html.includes("Verified Mainnet Proof"));
+  assert.ok(
+    html.includes(
+      "Two-way cryptographic lock verified on Arc Mainnet and Walrus Mainnet. The Arc transaction commits to the Walrus hash, and Morse Revision #2 commits back to the Arc tx."
+    )
+  );
+  assert.ok(
+    html.includes(
+      "https://explorer.arc.io/tx/0x92eedaff662dc8f9c92f93e42a06704f872816a64f86cd35ce6b15b95d156c9c"
+    )
+  );
+  assert.ok(
+    html.includes(
+      "https://aggregator.walrus-mainnet.walrus.space/v1/blobs/Jz18w5K0CXakQglaYXWcncjzddKLylkamq21TukAPSg"
+    )
+  );
 });

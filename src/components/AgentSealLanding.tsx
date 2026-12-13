@@ -43,6 +43,15 @@ interface AgentSealLandingProps {
 
 const GITHUB_URL = "https://github.com/kellycryptos/AgentSeal";
 const DOCS_URL = "https://github.com/kellycryptos/AgentSeal#readme";
+const VERIFIED_MAINNET_PROOF = {
+  arcTxHash:
+    "0x92eedaff662dc8f9c92f93e42a06704f872816a64f86cd35ce6b15b95d156c9c",
+  arcExplorerUrl:
+    "https://explorer.arc.io/tx/0x92eedaff662dc8f9c92f93e42a06704f872816a64f86cd35ce6b15b95d156c9c",
+  walrusBlobId: "Jz18w5K0CXakQglaYXWcncjzddKLylkamq21TukAPSg",
+  walrusBlobUrl:
+    "https://aggregator.walrus-mainnet.walrus.space/v1/blobs/Jz18w5K0CXakQglaYXWcncjzddKLylkamq21TukAPSg",
+} as const;
 
 const HOW_IT_WORKS_STEPS = [
   {
@@ -539,6 +548,76 @@ export function AgentSealLanding({
               {walletNotice}
             </p>
           )}
+        </section>
+
+        {/* Verified Mainnet Proof */}
+        <section
+          aria-label="Verified Mainnet Proof"
+          className="relative mx-auto w-full max-w-6xl px-4 pb-10 sm:px-6 sm:pb-12"
+        >
+          <div className="rounded-xl border border-emerald-500/25 bg-gradient-to-b from-emerald-500/[0.07] via-[#0d121a] to-[#0b0d14] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_12px_32px_-16px_rgba(16,185,129,0.28)] sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-300">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                  Verified
+                </span>
+                <h2 className="text-sm font-semibold tracking-tight text-white sm:text-base">
+                  Verified Mainnet Proof
+                </h2>
+              </div>
+
+              <span className="font-mono text-[11px] text-emerald-300/80">
+                Arc Mainnet · Walrus Mainnet
+              </span>
+            </div>
+
+            <p className="mt-2.5 text-xs leading-relaxed text-zinc-300 sm:text-sm">
+              Two-way cryptographic lock verified on Arc Mainnet and Walrus
+              Mainnet. The Arc transaction commits to the Walrus hash, and Morse
+              Revision #2 commits back to the Arc tx.
+            </p>
+
+            <div className="mt-3.5 grid gap-2.5 sm:grid-cols-2">
+              <a
+                href={VERIFIED_MAINNET_PROOF.arcExplorerUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="group flex items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#07080d]/90 px-3.5 py-2.5 transition hover:border-emerald-400/40 hover:bg-[#0b1018]"
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-zinc-400">
+                    Arc Mainnet Transaction
+                  </div>
+                  <div className="mt-0.5 truncate font-mono text-xs text-zinc-100 group-hover:text-emerald-300">
+                    {truncateMiddle(VERIFIED_MAINNET_PROOF.arcTxHash, 12, 10)}
+                  </div>
+                </div>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-zinc-500 transition group-hover:text-emerald-300" />
+              </a>
+
+              <a
+                href={VERIFIED_MAINNET_PROOF.walrusBlobUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="group flex items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#07080d]/90 px-3.5 py-2.5 transition hover:border-emerald-400/40 hover:bg-[#0b1018]"
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-zinc-400">
+                    Walrus Mainnet Blob
+                  </div>
+                  <div className="mt-0.5 truncate font-mono text-xs text-zinc-100 group-hover:text-emerald-300">
+                    {truncateMiddle(
+                      VERIFIED_MAINNET_PROOF.walrusBlobId,
+                      12,
+                      10
+                    )}
+                  </div>
+                </div>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-zinc-500 transition group-hover:text-emerald-300" />
+              </a>
+            </div>
+          </div>
         </section>
 
         {/* Visual Flow Diagram: AI Agent Output -> Walrus Storage -> Arc On-Chain Receipt */}
