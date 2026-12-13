@@ -129,7 +129,7 @@ function createWalrusWriteAdapter(
         ? {
             uploadRelay: {
               host: relayHost,
-              sendTip: { max: 1_000_000 },
+              sendTip: { max: 20_000_000 },
             },
           }
         : {}),

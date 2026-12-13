@@ -30,7 +30,7 @@ Because both places point to each other, anyone can later check whether the answ
 
 So it’s basically a way to prove that an AI output hasn’t been edited after it was created.
 
-**Try it:** [agentsealpro.vercel.app](https://agentsealpro.vercel.app)
+**Live App:** [agentsealpro.vercel.app](https://agentsealpro.vercel.app) · **Verified Mainnet Proof:** [Arc Mainnet Tx](https://explorer.arc.io/tx/0x92eedaff662dc8f9c92f93e42a06704f872816a64f86cd35ce6b15b95d156c9c) · [Walrus Mainnet Blob](https://aggregator.walrus-mainnet.walrus.space/v1/blobs/Jz18w5K0CXakQglaYXWcncjzddKLylkamq21TukAPSg)
 
 ---
 
@@ -101,6 +101,18 @@ Inside the **Verify Seal** inspector, AgentSeal fetches the Arc transaction call
 | **Cross-Chain Verifier** | `verifySealReference` validating Arc calldata digest, Walrus blob parity, and tamper overrides | [verify.ts](src/lib/verify.ts#L101-L326) |
 | **Multi-Provider Agent + Demo Fallback** | Auto-detects `GEMINI_API_KEY` → `OPENAI_API_KEY` → `GROQ_API_KEY` with deterministic offline fixtures | [agent.ts](src/lib/agent.ts#L281-L433) |
 | **API & Landing / Studio UI** | `/api/seal`, `/api/seal/prepare`, `/api/seal/finalize`, `/api/verify`, Testnet/Mainnet switcher, EIP-6963 wallet connect, Receipt Box, Break & Verify, and footer | [seal/route.ts](src/app/api/seal/route.ts#L12-L56) · [prepare/route.ts](src/app/api/seal/prepare/route.ts#L7-L32) · [finalize/route.ts](src/app/api/seal/finalize/route.ts#L9-L63) · [verify/route.ts](src/app/api/verify/route.ts#L18-L78) · [AgentSealLanding.tsx](src/components/AgentSealLanding.tsx#L92-L798) · [AgentSealWorkspace.tsx](src/components/AgentSealWorkspace.tsx#L120-L1320) · [Footer.tsx](src/components/Footer.tsx#L20-L82) |
+
+### Verified Live Mainnet Receipt
+
+Executed end-to-end across Groq LLM, Walrus Mainnet + Sui Mainnet (Morse), and Arc Mainnet (`5042`):
+
+| Proof Artifact | Live Mainnet Reference |
+| --- | --- |
+| **Arc Mainnet Settlement (`5042`)** | [`0x92eedaff...5d156c9c`](https://explorer.arc.io/tx/0x92eedaff662dc8f9c92f93e42a06704f872816a64f86cd35ce6b15b95d156c9c) |
+| **Walrus Mainnet Payload (v1)** | [`Jz18w5K0...1TukAPSg`](https://aggregator.walrus-mainnet.walrus.space/v1/blobs/Jz18w5K0CXakQglaYXWcncjzddKLylkamq21TukAPSg) |
+| **Morse Entry (Sui Mainnet)** | `0xf52823deb09d43cb1ff26777111875ef55bbecc6a6da2e94dfdda56f6abd4993:agentseal:0` |
+| **Morse Rev #2 Back-Link (Walrus)** | [`vr6LKPAB...2gAbR7h4`](https://aggregator.walrus-mainnet.walrus.space/v1/blobs/vr6LKPABDx_-0VTIWWUyQmG3glInWCk1xT-2gAbR7h4) (Sui digest `F8TNMs4pK9ddctdtj68DeaCU7tmMC5cjFEYAMq3Sq2Dh`) |
+| **Canonical SHA-256** | `1ad60b82bcb67338d57f94d9b1a6b7b02c7854b349ea3d3d27d771618a2131f5` |
 
 ---
 
