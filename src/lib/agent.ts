@@ -68,7 +68,7 @@ const DEMO_FIXTURES: DemoFixture[] = [
       "AgentSeal binds three primitives into a single verifiable execution artifact:",
       "",
       "1. **Deterministic Digest**: The structured payload (`prompt`, `answer`, `reasoning`, `metadata`) is canonicalized (sorted JSON keys) and hashed with `SHA-256`.",
-      "2. **Permanent Storage**: The full payload is committed to **Walrus** via **Morse**, yielding an immutable `walrusBlobId` and `morseEntryId`.",
+      "2. **Public Storage**: The full payload is committed to **Walrus** via **Morse**, yielding a content-addressed `walrusBlobId` and `morseEntryId`.",
       "3. **On-Chain Receipt**: A **USDC** transaction on **Arc Testnet** embeds `AGENTSEAL|v1|<sha256>|<walrusBlobId>|<morseEntryId>` directly in transaction calldata.",
       "",
       "Because modifying a single byte in the stored payload changes its `SHA-256` digest, any third party can independently detect silent post-hoc tampering.",
@@ -76,7 +76,7 @@ const DEMO_FIXTURES: DemoFixture[] = [
     reasoning: [
       "1. **Threat Model**: Addressed silent server-side alteration of AI outputs, timestamps, or reasoning traces after user delivery.",
       "2. **Binding Mechanism**: Embedded both the content digest (`sha256`) and storage pointer (`walrusBlobId`) in one immutable EVM transaction.",
-      "3. **Verification**: Re-fetching the blob and recomputing canonical `SHA-256` reduces trust in any centralized API server to zero.",
+      "3. **Verification**: Re-fetching the blob and recomputing canonical `SHA-256` detects any later edit to the stored payload.",
     ].join("\n"),
   },
 ];

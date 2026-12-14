@@ -361,6 +361,11 @@ export async function claimFinalizeNonceAndTx(
     return false;
   }
 
+  // Reserve before the first await, so parallel requests cannot all pass.
+  const exp = now + CONSUMED_TTL_MS;
+  memoryConsumedJti.set(jti, exp);
+  memoryConsumedTx.set(txKey, exp);
+
   const [jtiSet, txSet] = await Promise.all([
     upstashSetNx(`agentseal:used-jti:${jti}`, 86_400),
     upstashSetNx(`agentseal:used-tx:${txKey}`, 86_400),
@@ -369,9 +374,6 @@ export async function claimFinalizeNonceAndTx(
     return false;
   }
 
-  const exp = now + CONSUMED_TTL_MS;
-  memoryConsumedJti.set(jti, exp);
-  memoryConsumedTx.set(txKey, exp);
   persistConsumedStore();
   return true;
 }
