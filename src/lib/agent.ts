@@ -56,7 +56,7 @@ const DEMO_FIXTURES: DemoFixture[] = [
     reasoning: [
       "1. **Friction Analysis**: Compared volatile native gas L1s/L2s against stablecoin-native gas for autonomous agent wallets.",
       "2. **Cost Scaling**: Evaluated calldata storage costs (~$O(1)$ hash + blob pointer) versus full trace storage on EVM (~$O(n)$).",
-      "3. **Verification Loop**: Confirmed bidirectional binding between payment receipt and immutable blob enables trust-minimized agent-to-agent delegation.",
+      "3. **Verification Loop**: Confirmed bidirectional binding between payment receipt and content-addressed blob enables trust-minimized agent-to-agent delegation.",
     ].join("\n"),
   },
   {
@@ -266,7 +266,7 @@ function runDemoAgent(prompt: string, presetId?: string): {
       "",
       `Evaluated prompt: *"${trimmed.slice(0, 180)}${trimmed.length > 180 ? "..." : ""}"*`,
       "",
-      "- **Primary Finding**: Deterministic execution requires binding the canonical payload digest (`SHA-256`) to both immutable blob storage (Walrus via Morse) and settlement calldata (Arc Testnet).",
+      "- **Primary Finding**: Deterministic execution requires binding the canonical payload digest (`SHA-256`) to both content-addressed blob storage (Walrus via Morse) and settlement calldata (Arc Testnet).",
       "- **Verification Path**: Recomputing `SHA-256` over the retrieved Walrus payload confirms bit-exact integrity against the on-chain Arc receipt.",
     ].join("\n"),
     reasoning: [
