@@ -57,7 +57,7 @@ const HOW_IT_WORKS_STEPS = [
   {
     step: "02",
     title: "Store on Walrus",
-    description: "Seal the canonical payload on Walrus for immutable storage.",
+    description: "Seal the canonical payload on Walrus for public retrieval.",
     icon: Database,
   },
   {
@@ -518,8 +518,8 @@ export function AgentSealLanding({
 
           <p className="mx-auto mt-5 max-w-xl text-sm leading-relaxed text-zinc-400 sm:text-base">
             AgentSeal makes AI outputs verifiable by cryptographically sealing
-            each run, storing immutable evidence on Walrus, and issuing
-            tamper-proof receipts on Arc.
+            each run, storing the evidence on Walrus, and issuing
+            tamper-evident receipts on Arc.
           </p>
 
           <p className="mx-auto mt-2.5 max-w-xl text-xs leading-relaxed text-zinc-400/90 sm:text-[13px]">
@@ -723,7 +723,7 @@ export function AgentSealLanding({
                   Walrus Storage
                 </div>
                 <span className="mt-0.5 font-mono text-[10px] text-zinc-400">
-                  Immutable Blob
+                  Content-Addressed
                 </span>
               </div>
 
@@ -739,12 +739,12 @@ export function AgentSealLanding({
               </div>
             </div>
 
-            {/* Node 3: Tamper-Proof Receipt (Arc On-Chain Receipt) */}
+            {/* Node 3: Tamper-Evident Receipt (Arc On-Chain Receipt) */}
             <div className="rounded-xl border border-blue-500/25 bg-gradient-to-b from-[#111524] to-[#0b0d15] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_12px_32px_-16px_rgba(59,130,246,0.35)] lg:col-span-5">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-semibold tracking-tight text-zinc-100">
-                    Tamper-Proof Receipt
+                    Tamper-Evident Receipt
                   </div>
                   <div className="font-mono text-[10px] text-zinc-400">
                     {activeConfig.arcChainName} On-Chain Receipt
